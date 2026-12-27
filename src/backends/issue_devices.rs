@@ -1,4 +1,4 @@
-//! Exact read-only paths for ATK A87 Pro, SpeedNova and HJS S1-V2.
+//! Exact paths for ATK A87 Pro, SpeedNova and HJS S1-V2.
 //! Protocol evidence and hardware verification limits are in docs/PROTOCOLS.md.
 use super::*;
 use crate::hid::HidDevice;
@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, sync::{Mutex, OnceLock}, time::{Duration, Insta
 
 pub struct AtkHfd;
 pub struct RogSpeedNova;
+mod speednova;
 pub struct HjsS1V2;
 const UNAVAILABLE: &str = "设备未返回有效电量，请唤醒设备或稍后重试";
 
@@ -21,9 +22,9 @@ fn hjs_management(i: &HidInterface) -> bool {
     let product = i.product.to_ascii_lowercase();
     i.vendor_id == 0xa8a5 && i.product_id == 0x2255
         && (i.usage_page, i.usage) == (0xff01, 0x10)
-        // A8A5:2255 is also used by EWEADN X23 Pro/Max. Its product string
-        // identifies the EWEADN receiver, whose HJS query is not valid.
-        && !product.contains("eweadn") && !product.contains("x23")
+        // Several unrelated receivers share this ID. Do not send the HJS query to them.
+        && product.trim() != "mchose g7"
+        && !product.contains("eweadn") && !product.contains("x23") && !product.contains("mx301")
 }
 
 fn management(i: &HidInterface, backend: BackendId) -> bool {
@@ -168,8 +169,8 @@ impl RetryCache {
         // HJS also reports changes from the physical DPI button. Leave margin
         // for the two USB transfers within the five-second polling interval.
         let seconds = match (key.0, success) {
-            (BackendId::HjsS1V2, true) => 3,
-            (BackendId::HjsS1V2, false) => 15,
+            (BackendId::HjsS1V2 | BackendId::RogSpeedNova, true) => 3,
+            (BackendId::HjsS1V2 | BackendId::RogSpeedNova, false) => 15,
             (_, true) => 60,
             (_, false) => 300,
         };
@@ -206,7 +207,7 @@ fn discover(api: &HidApi, interfaces: &[HidInterface], backend: BackendId) -> Ve
         .map(|i| target(i, backend)).collect()
 }
 
-fn read(api: &HidApi, t: &Target, backend: BackendId) -> Result<Snapshot, String> {
+fn read(api: &HidApi, t: &Target, backend: BackendId, detail: bool) -> Result<Snapshot, String> {
     let i = t.hid()?;
     if t.backend != backend || t.address != 0 || !control(i, backend)
         || t.key != target(i, backend).key { return Err(UNAVAILABLE.into()); }
@@ -218,7 +219,8 @@ fn read(api: &HidApi, t: &Target, backend: BackendId) -> Result<Snapshot, String
             && current.product == i.product && input_report(api, current, backend).is_some()).ok_or(UNAVAILABLE)?;
     let input_report = input_report(api, current, backend).ok_or(UNAVAILABLE)?;
     let key = key(current, backend);
-    if !cache().lock().unwrap_or_else(|p| p.into_inner()).ready(&key, Instant::now()) {
+    let settings = detail && backend == BackendId::RogSpeedNova && speednova::ace(current);
+    if !settings && !cache().lock().unwrap_or_else(|p| p.into_inner()).ready(&key, Instant::now()) {
         return Err(UNAVAILABLE.into());
     }
     let result = (|| {
@@ -232,6 +234,7 @@ fn read(api: &HidApi, t: &Target, backend: BackendId) -> Result<Snapshot, String
                 if reply.is_some() { trace::Outcome::Ok } else { trace::Outcome::NoReply });
             reply
         })?;
+        if settings { speednova::populate(&mut device, &mut snapshot); }
         if backend == BackendId::HjsS1V2 {
             let packet = hjs_config_request();
             let started = Instant::now();
@@ -256,15 +259,7 @@ impl DeviceBackend for AtkHfd {
         Ok(discover(api, interfaces, BackendId::AtkHfd))
     }
     fn read(&self, api: &HidApi, target: &Target, _: bool) -> Result<Snapshot, String> {
-        read(api, target, BackendId::AtkHfd)
-    }
-}
-impl DeviceBackend for RogSpeedNova {
-    fn discover(&self, api: &HidApi, interfaces: &[HidInterface]) -> Result<Vec<Target>, String> {
-        Ok(discover(api, interfaces, BackendId::RogSpeedNova))
-    }
-    fn read(&self, api: &HidApi, target: &Target, _: bool) -> Result<Snapshot, String> {
-        read(api, target, BackendId::RogSpeedNova)
+        read(api, target, BackendId::AtkHfd, false)
     }
 }
 impl DeviceBackend for HjsS1V2 {
@@ -272,7 +267,7 @@ impl DeviceBackend for HjsS1V2 {
         Ok(discover(api, interfaces, BackendId::HjsS1V2))
     }
     fn read(&self, api: &HidApi, target: &Target, _: bool) -> Result<Snapshot, String> {
-        read(api, target, BackendId::HjsS1V2)
+        read(api, target, BackendId::HjsS1V2, false)
     }
 }
 
@@ -370,7 +365,7 @@ mod tests {
             assert!(management(&interface, BackendId::HjsS1V2));
             assert_eq!(candidates(&[interface], BackendId::HjsS1V2).len(), 1);
         }
-        for product in ["EWEADN X23Pro", "eweadn x23max", "X23 Receiver"] {
+        for product in ["EWEADN X23Pro", "eweadn x23max", "X23 Receiver", " MCHOSE G7 "] {
             let mut interface = interface(BackendId::HjsS1V2, "eweadn");
             interface.product = product.into();
             assert!(!management(&interface, BackendId::HjsS1V2));

@@ -1643,6 +1643,50 @@ use super::store_updates::StorePreparation;
     }
 
     #[test]
+    fn g5m_ultra_battery_reaches_home_without_dpi_and_respects_manual_hiding() {
+        let backend = BackendId::ReadonlyTable;
+        let mut live = snapshot(backend, "g5m", 100);
+        let i = live.target.hid_mut();
+        i.path = r"\\?\hid#vid_35bb&pid_d017&mi_01&col04#8&one&0003#{hid}".into();
+        i.product = "HECATE G5M Ultra".into();
+        i.vendor_id = 0x35bb;
+        i.product_id = 0xd017;
+        i.usage_page = 0xff02;
+        i.usage = 2;
+        i.input_len = 17;
+        i.output_len = 17;
+        live.target = Target::new(backend, i, 0);
+        live.target.family = DeviceFamily::Mouse;
+        live.target.verified_identity = true;
+        let key = live.target.key.clone();
+        let mut shared = Shared::new(Settings::default());
+        assert!(shared.publish_additional(backend, vec![live.clone()], 0, 1));
+        assert!(shared.readings.iter().any(|r| r.key == key && r.percent() == Some(100)));
+        shared.cfg.hidden_devices.insert(key.clone(), live.target.name.clone());
+        assert!(shared.publish_additional(backend, vec![live], 0, 2));
+        assert!(!shared.readings.iter().any(|r| r.key == key));
+        shared.cfg.hidden_devices.remove(&key);
+        shared.rebuild_readings();
+        assert!(shared.readings.iter().any(|r| r.key == key && r.percent() == Some(100)));
+    }
+
+    #[test]
+    fn vt9_keeps_new_inactive_dpi_and_drops_unconfirmed_stages() {
+        let mut old = snapshot(BackendId::RapooVt3Pro, "vt9", 68);
+        old.dpi.current = Some(800);
+        old.dpi.stages = vec![crate::device::DpiStage { index: 0, value: 800 },
+            crate::device::DpiStage { index: 1, value: 1600 }];
+        let mut live = old.clone();
+        let previous = history_owner_device("vt9", DeviceFamily::Mouse, false, Some(old));
+        live.dpi.stages[1].value = 2400;
+        preserve_configuration(&mut live, &previous, std::time::Instant::now());
+        assert_eq!(live.dpi.stages[1].value, 2400);
+        live.dpi = Dpi::default();
+        preserve_configuration(&mut live, &previous, std::time::Instant::now());
+        assert!(live.dpi.stages.is_empty());
+    }
+
+    #[test]
     fn hjs_keeps_fresh_rate_and_inactive_stages_when_current_dpi_is_unchanged() {
         let mut old = snapshot(BackendId::HjsS1V2, "hjs", 75);
         old.dpi.current = Some(2400);

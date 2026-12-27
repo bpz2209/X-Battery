@@ -2,6 +2,10 @@
 
 [简体中文](COMPATIBILITY.md)
 
+## Receivers awaiting hardware verification
+
+Harpe II Ace and ATK Zero 8K L1 have guarded DPI and polling controls. V500PRO and V98Pro V4 8K have battery queries. MX301 PRO and EM905 are experimental and read-only. Added M350 receiver listening, M900 Pro 8K status frames and a V9 PRO headset fallback interface. See [device requirements](PROTOCOLS.en.md).
+
 ## XINMENG M75
 
 Observed 99% and 100% via the `0C45:FEFE` 2.4 GHz receiver (revision `0138`). The paired keyboard is identified as `XINMENG M75`. Charging is unknown. This path excludes USB wired, Bluetooth and other receiver revisions. Shared discovery with X87 yields one card. See [protocol details](PROTOCOLS.en.md#xinmeng-m75).
@@ -35,7 +39,7 @@ Soundcore Liberty 4 NC (A3947, #63) now has a dedicated battery-only RFCOMM stat
 
 Connected Bluetooth headsets can use a Windows battery from an inactive HFP service after independent device connection confirmation. Active sources take priority and conflicting levels remain unknown. Headsets with no battery keep their device card and audio controls (#70, #66, #63); hardware confirmation is pending.
 
-Added read-only paths for Rapoo VT9Pro `24AE:185A` (#69), ATK A87 Pro `373B:111F` (#67), SpeedNova `0B05:1AD0` Report 3 (#61), and HJS S1-V2 `A8A5:2255` Report F0 (#65). HJS charging is unknown. All require feedback-device verification. See [protocol details](PROTOCOLS.en.md) for the HJS refresh change (#120) and the VT9 Pro battery query (#146). VT9 Pro DPI remains unavailable.
+Added read-only paths for Rapoo VT9Pro `24AE:185A` (#69), ATK A87 Pro `373B:111F` (#67), SpeedNova `0B05:1AD0` Report 3 (#61), and HJS S1-V2 `A8A5:2255` Report F0 (#65). HJS charging is unknown. See #148 for subsequent Harpe II Ace controls. All require feedback-device verification. See [protocol details](PROTOCOLS.en.md) for the HJS refresh change (#120) and the VT9 Pro battery query (#146). VT9 Pro DPI stages and the current value are experimental and read-only.
 
 KZZI K75 (#60) now has an exact receiver fingerprint; it does not establish keyboard connection or a battery percentage. XInput (#57) diagnostics include API return codes, battery type and level without inputs or HID association. PR #62 revalidates M220 before writes and checks the entire DPI table afterwards. PR #68 keeps receiver and USB identities separate.
 
@@ -97,6 +101,7 @@ Battery reads only; no new DPI or polling-rate writes. NuPhy wireless variants, 
 | BY `41E4:2001` | FF02:0002 bidirectional 20-byte Report 13 | Exact products and recognized model codes retained; FF04 feature mailbox excluded. K99 V2P feedback still requires actual IDs/replies |
 | 4D `3837:101C/102C/102D/4028` | Three receiver IDs and 4028 cable on the existing read-only protocol | FF01:0001, per-report 4D/64 proof; existing descriptor exceptions are not widened |
 | G3 V2 / Pro `3837:4245/418C` | Receiver/cable battery and known charge states | FF01:0010, unnumbered 65-byte Windows input/output; cable does not imply charging |
+| G7 `A8A5:2255` | 2.4 GHz battery and charging, pending hardware verification | Exact product name and 65-byte unnumbered reports on FF01:0010 (#177) |
 | First A5 Pro / Pro Max `2023:F013/F015/F018/F017/F019` | Receiver/cable battery | FFFF, Feature 0/65 |
 | AX5 2.4G `2023:F024` (#29) | Existing first-generation A5 battery query with the original AX5 product name | Exact `MCHOSE AX5 2.4G`, `MI_02 / FFFF:0000 / 0/0/65`, descriptor-proven Feature 0/65; no other AX5 identities added |
 | Realtek `3837:1001/100A/1012`, A5 V2 `41E4:1101/1102` | Inverted Feature status | FF01:0001, proven 12/65 or 11/21 reports, payload identity checked |
@@ -530,7 +535,9 @@ Evidence comes from pinned VGN HUB resources and the public MyFinder implementat
 
 ## HECATE G3M PRO
 
-Limited to `320F:706E / FF1C:0092`, with a descriptor proving that both directions contain only a 64-byte Report `04` and one eligible collection per interface group. The fixed request is `04 20 00 1A 06` plus 59 zeroes. Replies require 64 bytes, Report `04` and command `1A`; status bytes `FE/FF` are rejected and percentages from 0–100 are accepted. An exact request echo is not a reading.
+The `320F:7065` receiver (#179) requires the product string `G3M PRO`, `FF1C:0092`, 64/64/0 bytes and Report `04`. The read-only battery query waits up to 2.5 seconds. State 2 indicates charging. Hardware verification is pending.
+
+The original receiver is limited to `320F:706E / FF1C:0092`, with a descriptor proving that both directions contain only a 64-byte Report `04` and one eligible collection per interface group. The fixed request is `04 20 00 1A 06` plus 59 zeroes. Replies require 64 bytes, Report `04` and command `1A`; status bytes `FE/FF` are rejected and percentages from 0–100 are accepted. An exact request echo is not a reading.
 
 No charging field is established, so charging remains unknown. The adapter reads no DPI, lighting, online session or other configuration and never falls back to the VGN keyboard protocol sharing this vendor ID. Each query is limited to one second and failures do not renew the old sample. Tests use synthetic protocol fixtures and no local G3M PRO was available, so descriptors, sleep, 0%, charging and vendor-software coexistence remain pending.
 

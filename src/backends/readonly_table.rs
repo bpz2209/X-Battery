@@ -11,6 +11,8 @@ use std::{
 };
 
 pub struct ReadonlyTable;
+mod em905;
+mod vgn_wireless;
 
 const UNAVAILABLE: &str = "设备暂未响应，请唤醒或检查连接后重试";
 const QUERY_TIMEOUT_MS: u32 = 450;
@@ -70,6 +72,7 @@ enum ProtoKind {
     Sinowealth65B,
     /// CompX 17 字节 Feature 变体（Pulsar X2 / AJAZZ AJ199 / i-Rocks）；WE 双集合走独立后端。
     CompX17Feature,
+    Em905Split,
     /// Sony PULSE 3D：被动监听 `0xB0`。
     SonyPulse3D,
     /// Logitech Astro A50 Gen 5：`02 0C 03 00 06 0C` → `[6]=pct [8]=chg`。
@@ -335,6 +338,7 @@ struct ProtoEntry {
 
 /// 精确匹配的只读外设协议表（按具体 VID/PID 登记，避免盲扫不兼容设备）。
 const TABLE: &[ProtoEntry] = &[
+    ProtoEntry { name: "Dareu EM905", vid: 0x25a7, pid: 0xfa93, usage_page: 0xff02, usage: 2, mi: None, family: DeviceFamily::Mouse, proto: ProtoKind::Em905Split },
     // ── 海盗船 Corsair 键盘与耳机（无线鼠标由 corsair_mouse 后端负责读写）──
     ProtoEntry {
         name: "Corsair K65 PLUS Wireless",
@@ -2880,6 +2884,8 @@ fn capacities_match(proto: ProtoKind, i: &HidInterface) -> bool {
         ProtoKind::HyperXFlight => i.output_len >= 20 && i.input_len >= 15,
         ProtoKind::Sinowealth65B => i.feature_len >= 64,
         ProtoKind::CompX17Feature => i.feature_len >= 17,
+        ProtoKind::Em905Split => (i.input_len, i.output_len, i.feature_len) == (0, 0, 17)
+            && i.product.trim().eq_ignore_ascii_case("2.4G Wireless Receiver"),
         ProtoKind::SonyPulse3D => i.input_len >= 5,
         ProtoKind::LogiAstro => i.output_len >= 64 && i.input_len >= 9,
         ProtoKind::AudezeMaxwell => i.output_len >= 64 && i.input_len >= 7,
@@ -3437,6 +3443,15 @@ fn build_compx17_battery() -> [u8; 17] {
 }
 
 fn parse_compx17(buf: &[u8]) -> Option<Parsed> {
+    valid_compx17(buf)?;
+    if buf[6] > 100 {
+        return None;
+    }
+    let mv = u16::from_be_bytes([buf[8], buf[9]]);
+    Some(exact_battery(buf[6], Some(buf[7] != 0), (mv > 0).then_some(mv)))
+}
+
+fn valid_compx17(buf: &[u8]) -> Option<()> {
     if buf.len() < 17 || !matches!(buf[0], 0x08 | 0x09) || buf[1] != 0x04 {
         return None;
     }
@@ -3449,11 +3464,7 @@ fn parse_compx17(buf: &[u8]) -> Option<Parsed> {
     if buf[16] != expected && buf[16] != expected_alt && buf[16] != expected_no_rid {
         return None;
     }
-    if buf[6] > 100 {
-        return None;
-    }
-    let mv = u16::from_be_bytes([buf[8], buf[9]]);
-    Some(exact_battery(buf[6], Some(buf[7] != 0), (mv > 0).then_some(mv)))
+    Some(())
 }
 
 fn parse_vaxee(buf: &[u8]) -> Option<Parsed> {
@@ -6457,6 +6468,7 @@ fn query_entry(api: &HidApi, i: &HidInterface, entry: &ProtoEntry) -> Result<Par
             let resp = ch.receive(0x00, 300)?;
             parse_sinowealth65(&resp).ok_or_else(|| UNAVAILABLE.into())
         }
+        ProtoKind::Em905Split => em905::query(api, i),
         ProtoKind::CompX17Feature => {
             let flen = usize::from(i.feature_len).clamp(17, 65);
             let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
@@ -7715,6 +7727,9 @@ fn query_entry(api: &HidApi, i: &HidInterface, entry: &ProtoEntry) -> Result<Par
             } else { 0x09 };
             let mut dev = HidDevice::open(i)?;
             let req = build_vgn_v4_req(rid);
+            if (i.vendor_id, i.product_id) == (0x391d, 0x2a03) && i.feature_len == 0 {
+                return vgn_wireless::query(&mut dev, &req).ok_or_else(|| UNAVAILABLE.into());
+            }
             let resp = transact_any(&mut dev, &req, 800, |r| parse_vgn_v4_direct(r, rid).is_some())
                 .ok_or(UNAVAILABLE)?;
             parse_vgn_v4_direct(&resp, rid).ok_or_else(|| UNAVAILABLE.into())
@@ -8096,15 +8111,16 @@ fn query_entry(api: &HidApi, i: &HidInterface, entry: &ProtoEntry) -> Result<Par
             if pct > 100 {
                 return Err(UNAVAILABLE.into());
             }
-            if i.product_id == 0x1155 {
-                return Ok(exact_battery(pct, None, None));
-            }
             let chg_req = build_atk_phantom_req(0x0f);
             let charging = transact_any(&mut dev, &chg_req, 350, |r| {
                 parse_atk_phantom_data(r, 0x0f).is_some()
             })
             .and_then(|r| parse_atk_phantom_data(&r, 0x0f))
-            .map(|v| v != 0);
+            .and_then(|v| match (i.product_id, v) {
+                (0x1155, 0 | 1) => Some(v == 1),
+                (0x1155, _) => None,
+                _ => Some(v != 0),
+            });
             Ok(exact_battery(pct, charging, None))
         }
         ProtoKind::RoseFirstAngel => {
@@ -8390,11 +8406,17 @@ fn read_hecate(api: &HidApi, target: &Target, entry: &ProtoEntry, interface: &Hi
 }
 
 impl DeviceBackend for ReadonlyTable {
-    fn discover(&self, _: &HidApi, interfaces: &[HidInterface]) -> Result<Vec<Target>, String> {
+    fn discover(&self, api: &HidApi, interfaces: &[HidInterface]) -> Result<Vec<Target>, String> {
+        let nano = if interfaces.iter().any(|i| (i.vendor_id, i.product_id) == (0x373b, 0x1155)) {
+            atk_nano::AtkNano.discover(api, interfaces)?
+        } else { Vec::new() };
         let mut seen_groups = std::collections::BTreeSet::new();
         let mut out = Vec::new();
         for i in interfaces {
             let Some(entry) = match_entry(i) else { continue; };
+            if nano.iter().any(|t| t.hid().is_ok_and(|n| n.path.eq_ignore_ascii_case(&i.path))) {
+                continue;
+            }
             let group = channel::collection_group(i);
             if !seen_groups.insert(group) {
                 continue;

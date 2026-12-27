@@ -152,7 +152,7 @@ fn current(
 // The A8A5 PID also belongs to unrelated mice, including HJS S1-V2 and MX301.
 // Only use the X23 layouts reported in #123 and #129, never the keyboard probes.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum X23Receiver { Pro, Max }
+enum X23Receiver { Pro, Max, Mx301 }
 
 fn receiver(i: &HidInterface) -> Option<X23Receiver> {
     if (i.vendor_id, i.product_id, i.usage_page, i.usage, i.feature_len)
@@ -160,6 +160,7 @@ fn receiver(i: &HidInterface) -> Option<X23Receiver> {
     match (i.product.trim().to_ascii_lowercase().as_str(), i.input_len, i.output_len) {
         ("eweadn x23pro" | "eweadn x23 pro", 64, 64) => Some(X23Receiver::Pro),
         ("eweadn x23max" | "eweadn x23 max", 65, 65) => Some(X23Receiver::Max),
+        ("mx301 pro_2.4g", 65, 65) => Some(X23Receiver::Mx301),
         _ => None,
     }
 }
@@ -183,6 +184,7 @@ fn receiver_query(model: X23Receiver) -> Vec<u8> {
     let mut p = match model {
         X23Receiver::Pro => vec![0xf0, 0x30, 0xa5, 0x0b, 0x2e, 1, 1, 1],
         X23Receiver::Max => vec![0, 0x55, 0x30, 1, 0x0b, 0x2e, 1, 1, 1],
+        X23Receiver::Mx301 => vec![0, 0x55, 0x30, 0xa5, 0x0b, 0x2e, 1, 1, 1],
     };
     p.resize(if model == X23Receiver::Pro { 64 } else { 65 }, 0);
     p
@@ -191,6 +193,7 @@ fn receiver_query(model: X23Receiver) -> Vec<u8> {
 fn receiver_level(model: X23Receiver, frame: &[u8]) -> Option<(u8, bool)> {
     let data = match model {
         X23Receiver::Pro if frame.len() == 64 && frame.starts_with(&[0xf0, 0x30]) => frame,
+        X23Receiver::Mx301 if frame.len() == 65 && matches!(frame, [0, 0xaa | 0x55, 0x30, ..]) => &frame[1..],
         X23Receiver::Max if frame.len() == 65 && matches!(frame, [0, 0xaa | 0x55 | 0xf0, 0x30, ..]) => &frame[1..],
         _ => return None,
     };
@@ -311,6 +314,7 @@ mod tests {
     #[test]
     fn freq_variants_reject_shared_pid_echo_short_frames_and_offline_full() {
         for (model, name, len) in [(X23Receiver::Pro, "EWEADN X23Pro", 64),
+            (X23Receiver::Mx301, "MX301 PRO_2.4G", 65),
             (X23Receiver::Max, "EWEADN X23Max", 65)] {
             let mut i = interface();
             i.vendor_id = 0xa8a5;
@@ -322,13 +326,14 @@ mod tests {
             i.feature_len = 0;
             i.product = name.into();
             assert_eq!(receiver(&i), Some(model));
-            for unrelated in ["HJS S1-V2", "MX301 PRO_2.4G", "EWEADN X23SE", ""] {
+            for unrelated in ["HJS S1-V2", "MX300 PRO_2.4G", "EWEADN X23SE", ""] {
                 i.product = unrelated.into();
                 assert!(receiver(&i).is_none());
             }
             let mut frame = receiver_query(model);
             assert!(receiver_level(model, &frame).is_none());
-            let offset = usize::from(model == X23Receiver::Max);
+            if model == X23Receiver::Mx301 { assert_eq!(&frame[..4], &[0, 0x55, 0x30, 0xa5]); }
+            let offset = usize::from(model != X23Receiver::Pro);
             if offset == 1 { frame[1] = 0xaa; }
             frame[offset + 3] = 0x95;
             frame[offset + 8] = 58;

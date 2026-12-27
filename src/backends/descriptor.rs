@@ -216,9 +216,27 @@ impl Descriptor {
             || !(0..=1).all(|kind| self.report_ids(kind).is_some_and(|ids| ids.contains(&id))) {
             return false;
         }
+        self.can_initialize_io(interface, id, length)
+    }
+
+    /// Independently ask HidP to construct both reports. Some multi-ID collections
+    /// do not expose their full list of usages through the value/button caps.
+    pub fn can_initialize_io(&self, i: &HidInterface, id: u8, length: u16) -> bool {
+        if id == 0 || !(2..=4096).contains(&length)
+            || (i.usage_page, i.usage) != (self.caps.usage_page, self.caps.usage)
+            || (i.input_len, i.output_len) != (length, length)
+            || self.caps.input_report_byte_length != length
+            || self.caps.output_report_byte_length != length { return false; }
         initialize_both_reports(id, length, |kind, buffer| unsafe {
             (self.api.initialize_report_for_id)(kind, id, self.preparsed, buffer.as_mut_ptr(), buffer.len() as u32)
         })
+    }
+
+    /// The BB status stream may share a collection with unrelated input IDs.
+    pub fn has_input_report(&self, i: &HidInterface, id: u8, length: u16) -> bool {
+        self.caps.usage_page == i.usage_page && self.caps.usage == i.usage
+            && self.caps.input_report_byte_length == length && i.input_len == length
+            && self.report_ids(0).is_some_and(|ids| ids.contains(&id))
     }
 
     /// Prove that every advertised input report ID is in a small protocol

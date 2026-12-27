@@ -1,6 +1,6 @@
-1.5.34
+1.5.35
 
-- Hide a device from Home, the system tray, the taskbar strip and hover panels. Battery alerts pause until you restore the device in Settings under Battery & Tray.
-- Fixed clipped messages at the bottom of the window. Longer messages now wrap.
-- Fixed delayed DPI updates after switching stages with the physical button on the HJS S1-V2.
-- Improved battery queries for the MCHOSE A5 Ultra, KZZI I75 and Rapoo VT9 Pro 1K. Added experimental battery support for select EWEADN X23 Max and X23 Pro receivers.
+- Added battery support for selected 2.4 GHz receivers for the MCHOSE G7, HECATE G3M PRO, Rapoo V500PRO and M350.
+- Improved battery detection for the DELUX M900 PRO 8K, MCHOSE V9 PRO headset, VGN V98Pro V4 8K and ATK Zero 8K L1.
+- Switch DPI and polling rate on compatible ROG Harpe II Ace and ATK Zero 8K L1 receivers after device checks pass. View the active DPI and stages on the Rapoo VT9 Pro 1K.
+- Added experimental battery support for the Dareu EM905 and MX301 PRO. Compatibility depends on receiver and firmware versions.

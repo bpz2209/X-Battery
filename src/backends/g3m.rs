@@ -7,11 +7,20 @@ pub struct G3m;
 const UNAVAILABLE: &str = "设备暂未响应，请唤醒或检查连接后重试";
 
 fn management(i: &HidInterface) -> bool {
-    i.vendor_id == 0x320f && i.product_id == 0x706e && i.usage_page == 0xff1c && i.usage == 0x0092
+    i.vendor_id == 0x320f
+        && matches!(i.product_id, 0x706e | 0x7065)
+        && i.usage_page == 0xff1c
+        && i.usage == 0x0092
 }
 
 fn control(i: &HidInterface) -> bool {
-    management(i) && i.input_len == 64 && i.output_len == 64
+    // #179: 7065 is also listed as G4M in other software. Require the
+    // receiver's own product string, not just a shared EVision interface.
+    management(i)
+        && i.input_len == 64
+        && i.output_len == 64
+        && (i.product_id == 0x706e
+            || (i.feature_len == 0 && i.product.trim().eq_ignore_ascii_case("G3M PRO")))
 }
 
 fn proven(api: &HidApi, i: &HidInterface) -> bool {
@@ -70,6 +79,23 @@ fn reply(frame: &[u8]) -> Option<Battery> {
     })
 }
 
+fn receiver_reply(pid: u16, frame: &[u8]) -> Option<Battery> {
+    let mut battery = reply(frame)?;
+    if pid == 0x7065 {
+        // Match the EVision response to the fixed 0020 query. Ignore empty
+        // echoes and invalid states. Only state 2 indicates charging on this receiver.
+        if frame[1..3] != [0x20, 0]
+            || frame[5..7] != [0, 0]
+            || frame[8..10] == [0, 0]
+            || frame[9] > 2
+        {
+            return None;
+        }
+        battery.charging = Some(frame[9] == 2);
+    }
+    Some(battery)
+}
+
 impl DeviceBackend for G3m {
     fn discover(&self, api: &HidApi, interfaces: &[HidInterface]) -> Result<Vec<Target>, String> {
         Ok(candidates(interfaces)
@@ -81,16 +107,31 @@ impl DeviceBackend for G3m {
 
     fn read(&self, api: &HidApi, target: &Target, _: bool) -> Result<Snapshot, String> {
         let interface = target.hid()?;
-        if target.backend != BackendId::G3m || !proven(api, interface) {
+        if target.backend != BackendId::G3m || target.address != 0 || !control(interface) {
             return Err(UNAVAILABLE.into());
         }
         let lock = channel::lock(&channel::collection_group(interface));
         let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        let pid = interface.product_id;
+        if pid == 0x7065 {
+            let scan = enumeration::scan(api)?;
+            if !candidates(&scan.interfaces).into_iter().any(|live| {
+                live.product_id == pid
+                    && live.path.eq_ignore_ascii_case(&interface.path)
+                    && live.serial == interface.serial
+            }) {
+                return Err(UNAVAILABLE.into());
+            }
+        }
+        if !proven(api, interface) {
+            return Err(UNAVAILABLE.into());
+        }
         let mut device = HidDevice::open(interface)?;
         let started = Instant::now();
+        let timeout = if pid == 0x7065 { 2500 } else { 1000 };
         let response = device
-            .transact(&request(), 1000, |r| reply(r).is_some())
-            .and_then(|r| reply(&r));
+            .transact(&request(), timeout, |r| receiver_reply(pid, r).is_some())
+            .and_then(|r| receiver_reply(pid, &r));
         trace::record(
             interface,
             BackendId::G3m,
@@ -169,6 +210,50 @@ mod tests {
             assert!(!control(&wrong));
         }
         assert_eq!(candidate(&i).family, DeviceFamily::Mouse);
+    }
+
+    #[test]
+    fn shared_7065_requires_exact_g3m_receiver_and_a_unique_collection() {
+        let mut i = interface("g3m");
+        i.path = i.path.replace("706e", "7065");
+        i.product_id = 0x7065;
+        i.product = "G3M PRO".into();
+        assert_eq!(candidates(std::slice::from_ref(&i)).len(), 1);
+        assert_eq!(candidate(&i).name, "HECATE G3M PRO");
+        for name in ["G4M PRO", "G3M PRO Max", "USB Receiver", ""] {
+            let mut other = i.clone();
+            other.product = name.into();
+            assert!(!control(&other));
+        }
+        let mut sibling = i.clone();
+        sibling.path = sibling
+            .path
+            .replace("col05", "col06")
+            .replace("&0005#", "&0006#");
+        assert!(candidates(&[i.clone(), sibling]).is_empty());
+        i.feature_len = 65;
+        assert!(!control(&i));
+    }
+
+    #[test]
+    fn receiver_7065_rejects_unrelated_evision_replies_and_empty_echoes() {
+        let mut f = request();
+        f[8] = 75;
+        for state in 0..=2 {
+            f[9] = state;
+            let b = receiver_reply(0x7065, &f).unwrap();
+            assert_eq!((b.percent, b.charging), (Some(75), Some(state == 2)));
+            assert_eq!(receiver_reply(0x706e, &f).unwrap().charging, None);
+        }
+        for (index, byte) in [(1, 1), (2, 2), (5, 1), (6, 1), (7, 0xfe), (8, 101), (9, 3)] {
+            let mut bad = f;
+            bad[index] = byte;
+            assert!(receiver_reply(0x7065, &bad).is_none());
+        }
+        f[8..10].fill(0);
+        f[4] = 0;
+        assert!(receiver_reply(0x7065, &f).is_none());
+        assert!(receiver_reply(0x7065, &f[..8]).is_none());
     }
 
     #[test]

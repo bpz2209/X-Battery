@@ -1,4 +1,4 @@
-//! G3 V2/Pro read-only battery command. Pinned sources: docs/PROTOCOLS.md.
+//! G3 V2/Pro and G7 read-only battery command. Pinned sources: docs/PROTOCOLS.md.
 use super::*;
 use crate::hid::HidDevice;
 use std::time::Instant;
@@ -7,13 +7,19 @@ pub struct MchoseG3;
 const LENGTH: u16 = 65;
 const UNAVAILABLE: &str = "设备暂未响应，请唤醒或检查连接后重试";
 
+fn g7(i: &HidInterface) -> bool {
+    (i.vendor_id, i.product_id) == (0xa8a5, 0x2255)
+        && i.product.trim().eq_ignore_ascii_case("MCHOSE G7")
+}
+
 fn management(i: &HidInterface) -> bool {
-    i.vendor_id == 0x3837 && matches!(i.product_id, 0x4245 | 0x418c)
+    ((i.vendor_id == 0x3837 && matches!(i.product_id, 0x4245 | 0x418c)) || g7(i))
         && i.usage_page == 0xff01 && i.usage == 0x10
 }
 
 fn control(i: &HidInterface) -> bool {
     management(i) && i.input_len == LENGTH && i.output_len == LENGTH
+        && (!g7(i) || i.feature_len == 0)
 }
 
 fn candidates(interfaces: &[HidInterface]) -> Vec<&HidInterface> {
@@ -29,7 +35,7 @@ fn proven(api: &HidApi, i: &HidInterface) -> bool {
 
 fn target(i: &HidInterface) -> Target {
     let mut t = Target::new(BackendId::MchoseG3, i, 0);
-    t.name = "MCHOSE G3 V2 / Pro".into();
+    t.name = if g7(i) { "MCHOSE G7" } else { "MCHOSE G3 V2 / Pro" }.into();
     t.family = DeviceFamily::Mouse;
     t
 }
@@ -40,9 +46,15 @@ fn request() -> [u8; LENGTH as usize] {
     packet
 }
 
-fn battery(frame: &[u8]) -> Option<Battery> {
+fn battery_for(i: &HidInterface, frame: &[u8]) -> Option<Battery> {
     // HidDevice removes the descriptor-proven zero report slot after reading.
-    if frame.len() != 64 || frame[..2] != [0xaa, 0x30] || !(1..=100).contains(&frame[8]) {
+    if frame.len() != 64 || frame[..2] != [0xaa, 0x30] || frame[8] > 100 {
+        return None;
+    }
+    if g7(i) {
+        // #177: require the G7 reply signature before accepting even a real 0%.
+        if frame[2..4] != [0xa5, 0x0b] || frame[9] > 1 { return None; }
+    } else if frame[8] == 0 {
         return None;
     }
     Some(Battery { percent: Some(frame[8]), charging: match frame[9] {
@@ -56,7 +68,7 @@ fn read_with(t: &Target, exchange: impl FnOnce(&[u8]) -> Option<Vec<u8>>) -> Res
         return Err(UNAVAILABLE.into());
     }
     let frame = exchange(&request()).ok_or(UNAVAILABLE)?;
-    let battery = battery(&frame).ok_or(UNAVAILABLE)?;
+    let battery = battery_for(i, &frame).ok_or(UNAVAILABLE)?;
     let mut target = target(i);
     target.verified_identity = true;
     Ok(Snapshot { target, battery: Some(battery), battery_at: Some(Instant::now()),
@@ -76,7 +88,9 @@ impl DeviceBackend for MchoseG3 {
         let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
         let interfaces = enumeration::scan(api)?.interfaces;
         if !candidates(&interfaces).into_iter().any(|current|
-            current.path.eq_ignore_ascii_case(&i.path) && current.serial == i.serial && proven(api, current)) {
+            current.path.eq_ignore_ascii_case(&i.path) && current.serial == i.serial
+                && current.vendor_id == i.vendor_id && current.product_id == i.product_id
+                && proven(api, current)) {
             return Err(UNAVAILABLE.into());
         }
         let mut device = HidDevice::open(i)?;
@@ -85,11 +99,11 @@ impl DeviceBackend for MchoseG3 {
             let mut remaining = 32u8;
             let frame = device.transact_with_input_report(packet, 0, 1000, |frame| {
                 remaining = remaining.saturating_sub(1);
-                battery(frame).is_some() || remaining == 0
+                battery_for(i, frame).is_some() || remaining == 0
             });
             trace::record(i, BackendId::MchoseG3, "query-battery", 0, 0x30, packet.len(),
                 frame.as_ref().map_or(0, Vec::len), started, match frame.as_deref() {
-                    Some(frame) if battery(frame).is_some() => trace::Outcome::Ok,
+                    Some(frame) if battery_for(i, frame).is_some() => trace::Outcome::Ok,
                     Some(_) => trace::Outcome::InvalidData, None => trace::Outcome::NoReply,
                 });
             frame
@@ -106,6 +120,62 @@ mod tests {
             vendor_id: 0x3837, product_id: pid, usage_page: 0xff01, usage: 0x10,
             input_len: LENGTH, output_len: LENGTH, feature_len: 0,
             product: "USB Receiver".into(), serial: "shared".into() }
+    }
+
+    fn battery(frame: &[u8]) -> Option<Battery> {
+        battery_for(&interface(0x4245, "g3"), frame)
+    }
+
+    fn g7_receiver() -> HidInterface {
+        let mut i = interface(0x2255, "g7");
+        i.vendor_id = 0xa8a5;
+        i.path = i.path.replace("3837", "a8a5");
+        i.product = "MCHOSE G7".into();
+        i
+    }
+
+    #[test]
+    fn g7_requires_the_named_receiver_on_the_shared_pid() {
+        let i = g7_receiver();
+        assert_eq!(candidates(std::slice::from_ref(&i)).len(), 1);
+        assert_eq!(target(&i).name, "MCHOSE G7");
+        for name in ["HJS S1-V2", "EWEADN X23Max", "MX301 PRO_2.4G", "USB Receiver", "MCHOSE G7 Max"] {
+            let mut other = i.clone();
+            other.product = name.into();
+            assert!(!control(&other));
+            assert!(read_with(&target(&other), |_| panic!("wrong receiver")).is_err());
+        }
+        for (page, usage, input, output, feature) in [
+            (0xff05, 0x88, 64, 0, 0), (0xff01, 0x10, 64, 64, 0), (0xff01, 0x10, 65, 65, 1),
+        ] {
+            let mut wrong = i.clone();
+            (wrong.usage_page, wrong.usage, wrong.input_len, wrong.output_len, wrong.feature_len)
+                = (page, usage, input, output, feature);
+            assert!(!control(&wrong));
+        }
+    }
+
+    #[test]
+    fn g7_reads_level_and_charge_only_from_a_matching_reply() {
+        let i = g7_receiver();
+        let mut frame = [0; 64];
+        frame[..10].copy_from_slice(&[0xaa, 0x30, 0xa5, 0x0b, 0x0a, 1, 1, 1, 100, 0]);
+        let sample = read_with(&target(&i), |p| {
+            assert_eq!(p, request());
+            Some(frame.to_vec())
+        }).unwrap();
+        assert!(!sample.dpi.writable && !sample.polling_rate.writable);
+        let b = sample.battery.unwrap();
+        assert_eq!((b.percent, b.charging), (Some(100), Some(false)));
+        frame[8..10].copy_from_slice(&[0, 1]);
+        let b = battery_for(&i, &frame).unwrap();
+        assert_eq!((b.percent, b.charging), (Some(0), Some(true)));
+        for (index, byte) in [(0, 0x55), (1, 3), (2, 0), (3, 0x95), (8, 101), (9, 2)] {
+            let mut bad = frame;
+            bad[index] = byte;
+            assert!(battery_for(&i, &bad).is_none());
+        }
+        assert!(battery_for(&i, &frame[..9]).is_none());
     }
 
     fn reply() -> Vec<u8> {

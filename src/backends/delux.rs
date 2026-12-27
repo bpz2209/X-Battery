@@ -66,7 +66,9 @@ fn descriptor_gate(interface: &HidInterface,
 
 fn proven(api: &HidApi, interface: &HidInterface) -> bool {
     descriptor_gate(interface, |length, ids| descriptor::Descriptor::open(api, interface)
-        .is_some_and(|descriptor| descriptor.input_report_ids(interface, length, ids)))
+        .is_some_and(|descriptor| descriptor.input_report_ids(interface, length, ids)
+            || (interface.product.trim().eq_ignore_ascii_case("2.4G 8K HS Receiver")
+                && descriptor.input_report_ids(interface, length, &[0]))))
 }
 
 fn target(interface: &HidInterface) -> Target {
@@ -91,7 +93,9 @@ fn discover_with(interfaces: &[HidInterface], mut prove: impl FnMut(&HidInterfac
 enum Status { Discharging(u8), Charging, UnconfirmedFull }
 
 fn status(frame: &[u8]) -> Option<Status> {
-    if frame.len() != usize::from(LENGTH) || frame[..3] != [REPORT_ID, 0x30, 0x40]
+    // FA65 is shared by several brands. Match the model and event together.
+    if frame.len() != usize::from(LENGTH) || frame[0] != REPORT_ID
+        || !matches!((frame[1], frame[2]), (0x30 | 0x3d, 0x40) | (0x50, 0x40 | 0x41))
         || frame[4] > 100 { return None; }
     match frame[3] {
         1 => Some(Status::Discharging(frame[4])),
@@ -226,11 +230,11 @@ impl DeviceBackend for Delux {
         let mut states = filters().lock().unwrap_or_else(|error| error.into_inner());
         states.retain_present(&interfaces);
         let filter = states.for_interface(original.hid()?);
-        let result = read_with(original, &interfaces, filter, |interface| proven(api, interface),
-            |interface| Ok(Channel::open(interface)?.receive()), Instant::now);
-        // Never reuse a dock transition across a failed read or replaced interface.
-        if result.is_err() { *filter = ChargeFilter::default(); }
-        result
+        // A quiet poll between two broadcasts must not restart the eight-second
+        // settling period. No old percentage is retained. Removal, serial changes
+        // and long gaps invalidate the filter in retain_present/for_interface/apply.
+        read_with(original, &interfaces, filter, |interface| proven(api, interface),
+            |interface| Ok(Channel::open(interface)?.receive()), Instant::now)
     }
 }
 #[cfg(test)]
@@ -300,6 +304,17 @@ mod tests {
         let snapshot = read_frame(&interface("full"), &mut filter, now, &[3, 0x30, 0x40, 2, 100]);
         assert!(snapshot.battery_unavailable);
         assert_eq!((snapshot.battery.as_ref().unwrap().percent, snapshot.battery.unwrap().charging), (None, None));
+    }
+
+    #[test]
+    fn m900_8k_broadcasts_match_model_and_event_not_just_the_receiver_id() {
+        for (model, event) in [(0x3d, 0x40), (0x50, 0x41), (0x50, 0x40)] {
+            assert_eq!(status(&[3, model, event, 1, 99]), Some(Status::Discharging(99)));
+            assert_eq!(status(&[3, model, event, 3, 99]), Some(Status::Charging));
+        }
+        for (model, event) in [(0x10, 0x40), (0x73, 0x41), (0x3d, 0x50), (0x91, 0x40)] {
+            assert!(status(&[3, model, event, 1, 99]).is_none());
+        }
     }
 
     #[test]

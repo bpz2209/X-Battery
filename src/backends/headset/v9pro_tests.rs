@@ -98,6 +98,22 @@ fn fallback_is_one_proven_sibling_and_never_another_receiver_or_interface() {
 }
 
 #[test]
+fn alternate_can_rescue_an_unproven_primary_but_not_a_different_headset() {
+    let primary = interface("one", 0xff90);
+    let alt = interface("one", 0xff82);
+    let both = [primary.clone(), alt.clone()];
+    let only_alt = |i: &HidInterface| i.usage_page == 0xff82;
+    let (ready, chosen) = pro_routes(&primary, &both, only_alt).unwrap();
+    assert!(!ready);
+    assert_eq!(chosen.unwrap().path, alt.path);
+    assert!(pro_routes(&primary, &both, |_| false).is_none());
+    for bad in [interface("two", 0xff82), HidInterface { serial: "other".into(), ..alt.clone() },
+        HidInterface { product: "Other C-Media headset".into(), ..alt.clone() }] {
+        assert!(pro_routes(&primary, &[primary.clone(), bad], only_alt).is_none());
+    }
+}
+
+#[test]
 fn dropped_primary_query_retries_once_and_stops_on_a_valid_reply() {
     let primary = interface("one", 0xff90);
     let mut calls = 0;

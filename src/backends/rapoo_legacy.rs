@@ -1,5 +1,6 @@
-//! Rapoo 24AE:1851 receiver battery query over Output BA and GET_REPORT(Input).
-//! The nRF54L Feature channel and EEPROM/configuration commands are not used.
+//! Rapoo 24AE:1851 and 185A battery queries over Output BA and GET_REPORT(Input).
+//! Only the 185A sibling also supports two read-only DPI block requests.
+mod vt9;
 use super::*;
 use crate::win32::*;
 use std::time::{Duration, Instant};
@@ -70,7 +71,7 @@ trait Transport {
     fn pause(&self) {}
 }
 
-struct NativeTransport { handle: Handle, capture_path: String, reply_bytes: Option<usize> }
+struct NativeTransport { handle: Handle, capture_path: String, reply_bytes: Option<usize>, vt9: bool }
 
 impl NativeTransport {
     fn open(i: &HidInterface) -> Result<Self, String> {
@@ -80,7 +81,9 @@ impl NativeTransport {
         if handle.is_null() || handle == INVALID_HANDLE_VALUE {
             return Err(crate::tr!("暂时无法连接设备，请确认未被其他软件占用").into());
         }
-        Ok(Self { handle, capture_path: i.path.clone(), reply_bytes: None })
+        Ok(Self { handle, capture_path: i.path.clone(), reply_bytes: None,
+            vt9: (i.vendor_id, i.product_id, i.usage_page, i.usage, i.input_len, i.output_len, i.feature_len)
+                == (0x24ae, 0x185a, 0xff00, 0xe, LENGTH, LENGTH, 0) })
     }
 
     fn transfer(&mut self, timeout_ms: u32,
@@ -117,7 +120,7 @@ impl NativeTransport {
 
     fn send_with(&mut self, packet: &[u8], timeout_ms: u32,
         transfer: impl FnOnce(&mut Self, &[u8], u32) -> Result<usize, String>) -> Result<(), String> {
-        if packet != request() { return Err(UNAVAILABLE.into()); }
+        if packet != request() && !(self.vt9 && vt9::allowed(packet)) { return Err(UNAVAILABLE.into()); }
         let result = transfer(self, packet, timeout_ms);
         let success = result.as_ref().is_ok_and(|sent| *sent == packet.len());
         crate::capture::record(&self.capture_path, "write", packet, success);
@@ -203,13 +206,18 @@ fn vt9_command<'a>(listener: &HidInterface, interfaces: &'a [HidInterface]) -> O
     matches.next().is_none().then_some(command)
 }
 
-pub(super) fn vt9_battery(api: &HidApi, listener: &HidInterface) -> Option<Battery> {
+pub(super) fn vt9_status(api: &HidApi, listener: &HidInterface) -> Option<(Option<Battery>, Dpi)> {
+    let lock = channel::lock(&channel::collection_group(listener));
+    let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
     let scan = enumeration::scan(api).ok()?;
+    scan.interfaces.iter().find(|s| s.path.eq_ignore_ascii_case(&listener.path)
+        && s.serial == listener.serial && s.product == listener.product
+        && (s.vendor_id,s.product_id,s.usage_page,s.usage,s.input_len,s.output_len,s.feature_len)
+            == (0x24ae,0x185a,0xff00,2,7,7,0))?;
     let i = vt9_command(listener, &scan.interfaces)?;
     let d = descriptor::Descriptor::open(api, i)?;
-    if !d.initialized_input_output_report(i, REPORT, LENGTH) { return None; }
-    let lock = channel::lock(&channel::collection_group(i));
-    let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+    if !d.initialized_input_output_report(i, REPORT, LENGTH)
+        && !d.only_input_output_report(i, REPORT, LENGTH) { return None; }
     let mut io = NativeTransport::open(i).ok()?;
     let started = Instant::now();
     let result = (|| {
@@ -221,7 +229,13 @@ pub(super) fn vt9_battery(api: &HidApi, listener: &HidInterface) -> Option<Batte
     trace::record(i, BackendId::RapooVt3Pro, "query-vt9", 0xaa, REPORT, LENGTH.into(),
         io.reply_bytes.unwrap_or(0), started, if result.is_some() { trace::Outcome::Ok }
         else if io.reply_bytes.is_some() { trace::Outcome::InvalidData } else { trace::Outcome::NoReply });
-    result
+    let started = Instant::now();
+    io.reply_bytes = None;
+    let dpi = vt9::read(&mut io);
+    trace::record(i, BackendId::RapooVt3Pro, "query-config", 0xa4, REPORT, LENGTH.into(),
+        io.reply_bytes.unwrap_or(0), started, if dpi.is_some() { trace::Outcome::Ok }
+        else if io.reply_bytes.is_some() { trace::Outcome::InvalidData } else { trace::Outcome::NoReply });
+    Some((result, dpi.unwrap_or_default()))
 }
 
 impl DeviceBackend for RapooLegacy {
@@ -295,7 +309,7 @@ mod tests {
         for returned in [Some(0), Some(3), Some(31), Some(32), Some(33), None] {
             let capture = crate::hid::capture_test_support::CaptureGuard::start(&interface);
             let mut transport = std::mem::ManuallyDrop::new(NativeTransport {
-                handle: core::ptr::null_mut(), capture_path: interface.path.clone(), reply_bytes: None,
+                handle: core::ptr::null_mut(), capture_path: interface.path.clone(), reply_bytes: None, vt9: false,
             });
             transport.send_with(&request(), 250, |_, packet, timeout| {
                 assert_eq!(packet, request());
@@ -326,9 +340,12 @@ mod tests {
         for sent in [Ok(0), Ok(31), Err("cancelled".into())] {
             let capture = crate::hid::capture_test_support::CaptureGuard::start(&interface);
             let mut transport = std::mem::ManuallyDrop::new(NativeTransport {
-                handle: core::ptr::null_mut(), capture_path: interface.path.clone(), reply_bytes: None,
+                handle: core::ptr::null_mut(), capture_path: interface.path.clone(), reply_bytes: None, vt9: false,
             });
             assert!(transport.send_with(&[0; 32], 250, |_, _, _| panic!("unsafe command")).is_err());
+            let mut dpi = [0;32];
+            dpi[..6].copy_from_slice(&[0xba,0xa5,0xa4,16,0x88,8]);
+            assert!(transport.send_with(&dpi, 250, |_, _, _| panic!("wrong receiver")).is_err());
             assert!(transport.receive_with(0, 500, |_, _, _| panic!("unsafe report")).is_err());
             assert!(transport.send_with(&request(), 250, |_, _, _| sent).is_err());
             let records = capture.transfers();

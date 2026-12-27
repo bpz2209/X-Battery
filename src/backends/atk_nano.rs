@@ -1,5 +1,5 @@
 //! ATK / VXE 0xFF05 V2（64 字节）协议后端。
-//! 覆盖 373B:1216 / 11DC 无线接收器及 373B:1264 / 124C 有线鼠标，
+//! 覆盖 373B:1216 / 11DC / 1155 无线接收器及 373B:1264 / 124C 有线鼠标，
 //! 支持电量、电压、充电状态、设备身份识别，以及已验证传感器的 DPI 与回报率读写。
 use super::*;
 use crate::{
@@ -35,7 +35,7 @@ const PROBE_TIMEOUT_MS: u32 = 300;
 const UNAVAILABLE: &str = "设备暂未响应，请唤醒或检查连接后重试";
 
 /// 已验证的 0xFF05 V2 协议 PID 列表（VID 固定 0x373B）。
-const SUPPORTED_PIDS: [u16; 4] = [0x1216, 0x11dc, 0x1264, 0x124c];
+const SUPPORTED_PIDS: [u16; 5] = [0x1216, 0x11dc, 0x1264, 0x124c, 0x1155];
 
 /// V2 回报率枚举编码（与 atk-control V2_RATE_TO_CODE 对齐）。
 const V2_RATES: [(u8, u16); 7] = [
@@ -49,7 +49,7 @@ const V2_RATES: [(u8, u16); 7] = [
 ];
 
 fn is_wireless_pid(pid: u16) -> bool {
-    matches!(pid, 0x1216 | 0x11dc)
+    matches!(pid, 0x1216 | 0x11dc | 0x1155)
 }
 
 fn mouse_target_for_pid(pid: u16) -> u8 {
@@ -62,7 +62,7 @@ fn mouse_target_for_pid(pid: u16) -> u8 {
 
 fn transport_max_rate(pid: u16) -> u16 {
     match pid {
-        0x11dc | 0x1264 => 8000,
+        0x11dc | 0x1264 | 0x1155 => 8000,
         _ => 1000,
     }
 }
@@ -72,6 +72,7 @@ fn default_name_for_pid(pid: u16) -> &'static str {
         0x1264 => "ATK Dragonfly A9 Pro Max 2.0",
         0x124c => "VXE R1 NK",
         0x11dc => "ATK 8K NANO",
+        0x1155 => "ATK Zero 8K L1",
         _ => "ATK / VXE NANO",
     }
 }
@@ -85,6 +86,9 @@ fn management(i: &HidInterface) -> bool {
 
 fn capacities(i: &HidInterface) -> bool {
     management(i) && (8..=64).contains(&i.input_len) && i.output_len == OUTPUT_LENGTH
+        && (i.product_id != 0x1155 || ((i.input_len, i.feature_len) == (64, 0)
+            && i.product.trim().eq_ignore_ascii_case("Wireless mouse 8k dongle-L1")
+            && i.path.to_ascii_lowercase().contains("&mi_03")))
 }
 
 fn device_instance(i: &HidInterface) -> Option<String> {
@@ -176,7 +180,7 @@ fn report_id(api: &HidApi, i: &HidInterface) -> Option<u8> {
     }
     let d = descriptor::Descriptor::open(api, i)?;
     let (input, output) = d.single_input_output_byte_report_ids(i, i.input_len, OUTPUT_LENGTH)?;
-    (output == OUTPUT_ID).then_some(input)
+    (output == OUTPUT_ID && (i.product_id != 0x1155 || input == OUTPUT_ID)).then_some(input)
 }
 
 // #156: some NK receivers expose additional HID reports. Only the battery
@@ -224,7 +228,11 @@ fn select_with(
 
 fn target(i: &HidInterface, parent: &str) -> Target {
     let mut t = Target::new(BackendId::AtkNano, i, 0);
-    t.key = crate::device::stable_key(&format!("atk-nano:{parent}"));
+    t.key = if i.product_id == 0x1155 {
+        Target::new(BackendId::ReadonlyTable, i, 0).key
+    } else {
+        crate::device::stable_key(&format!("atk-nano:{parent}"))
+    };
     t.name = default_name_for_pid(i.product_id).into();
     t.family = DeviceFamily::Mouse;
     t
@@ -425,7 +433,8 @@ fn parse_online(r: &[u8], input: u8, capacity: u16) -> Option<bool> {
 
 fn parse_identity(r: &[u8], input: u8, capacity: u16) -> Option<[u8; 2]> {
     let payload = decode_v2_reply(r, input, capacity, V2_CMD_IDENTIFY)?;
-    if payload.len() < 3 {
+    // MID is little-endian u32. Never alias a larger model to a known low byte.
+    if payload.len() < 3 || payload[3..].iter().take(3).any(|b| *b != 0) {
         return None;
     }
     let id = [payload[1], payload[2]];
@@ -531,7 +540,7 @@ impl V2Channel for DeviceChannel {
         let started = Instant::now();
         let mut remaining = 32;
         let mut matched = false;
-        let response = self.device.transact_with_input_report(
+        let mut response = self.device.transact_with_input_report(
             request,
             self.input,
             timeout_ms,
@@ -545,6 +554,11 @@ impl V2Channel for DeviceChannel {
                 }
             },
         );
+        // Preserve the old 1155 control-transfer fallback for battery reads only.
+        if !matched && self.interface.product_id == 0x1155 && matches!(cmd, V2_CMD_BATTERY | V2_CMD_CHARGE) {
+            response = self.device.transact_control_output(request, PROBE_TIMEOUT_MS, matcher);
+            matched = response.is_some();
+        }
         trace::record(
             &self.interface,
             BackendId::AtkNano,
@@ -607,6 +621,8 @@ impl<C: V2Channel> Session<C> {
     }
 
     fn check_online(&mut self) -> Option<bool> {
+        // Zero uses a live mouse configuration query instead of dongle command 81.
+        if self.interface.product_id == 0x1155 { return None; }
         if !is_wireless_pid(self.interface.product_id) {
             return Some(true);
         }
@@ -646,16 +662,32 @@ impl<C: V2Channel> Session<C> {
                 &[],
                 PROBE_TIMEOUT_MS,
             )
-            .and_then(|r| parse_identity(&r, self.input, self.interface.input_len));
-        self.profile = self.id.and_then(V2Profile::for_identity);
+            .and_then(|r| {
+                if self.interface.product_id == 0x1155
+                    && decode_v2_reply(&r,self.input,self.interface.input_len,V2_CMD_IDENTIFY)?.len()!=6 {
+                    return None;
+                }
+                parse_identity(&r, self.input, self.interface.input_len)
+            });
+        self.profile = match (self.interface.product_id, self.id) {
+            (0x1155, Some([1, 1])) => Some(V2Profile {
+                name: "ATK Zero 8K L1",
+                sensor: Some(V2Sensor::Ultra { min: 10, max: 42000 }),
+                max_rate: 8000,
+                sensor_mode: false,
+            }),
+            (0x1155, _) => None,
+            (_, id) => id.and_then(V2Profile::for_identity),
+        };
     }
 
     fn query_polling_rate(&mut self) -> Option<u16> {
+        let size = if self.interface.product_id == 0x1155 { 17 } else { 18 };
         let reply = self.query(
             self.mouse_target(),
             V2_CMD_CONFIG,
-            20,
-            18,
+            size + 2,
+            size,
             &[],
             PROBE_TIMEOUT_MS,
         )?;
@@ -687,7 +719,9 @@ impl<C: V2Channel> Session<C> {
     }
 
     fn read_dpi_table(&mut self) -> Option<V2DpiTable> {
-        let raw = self.read_memory(DPI_TABLE_ADDR, DPI_TABLE_LEN)?;
+        // Zero reads seven complete ten-byte blocks, including the last four padding bytes.
+        let size = if self.interface.product_id == 0x1155 { 70 } else { DPI_TABLE_LEN };
+        let raw = self.read_memory(DPI_TABLE_ADDR, size)?;
         parse_v2_dpi_table(&raw, self.id)
     }
 
@@ -865,7 +899,8 @@ impl<C: V2Channel> Session<C> {
     }
 
     fn require_writable_sensor(&mut self) -> Result<(V2Profile, V2Sensor), String> {
-        if self.check_online() == Some(false) {
+        let online = self.check_online();
+        if online == Some(false) || (self.interface.product_id == 0x1155 && self.query_polling_rate().is_none()) {
             return Err(UNAVAILABLE.into());
         }
         self.identify();
@@ -1051,7 +1086,7 @@ fn with_proven_session<T>(
     let lock = channel::lock(&parent);
     let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
     let current = target(i, &parent);
-    if current.key != t.key {
+    if current.key != t.key || t.address != 0 || t.hid()?.serial != i.serial {
         return Err(UNAVAILABLE.into());
     }
     let channel = DeviceChannel {
@@ -1322,7 +1357,8 @@ mod tests {
                         payload.push(self.sensor_mode_code);
                     } else {
                         let start = usize::from(addr.checked_sub(DPI_TABLE_ADDR)?);
-                        payload.extend_from_slice(&self.dpi_raw[start..start + count]);
+                        payload.extend_from_slice(&self.dpi_raw[start..(start + count).min(DPI_TABLE_LEN)]);
+                        payload.resize(count + 3, 0);
                     }
                     v2_reply(8, 64, cmd, &payload)
                 }
@@ -1529,6 +1565,36 @@ mod tests {
         let mut wrong = t;
         wrong.backend = BackendId::CompX;
         assert!(read_with(&wrong, 8, |_| panic!("wrong backend must not send")).is_err());
+    }
+
+    #[test]
+    fn zero_receiver_requires_the_paired_zero_before_each_write() {
+        let mut i = interface_pid(0x1155, "zero");
+        i.path = i.path.replace("mi_01", "mi_03");
+        assert!(!capacities(&i));
+        i.product = "Wireless mouse 8k dongle-L1".into();
+        assert!(capacities(&i));
+        let base = target(&i, &parent_pid(0x1155, "zero"));
+        let mut mock = MockV2::a9_pro_max();
+        mock.id = Some([1, 1]);
+        mock.charge_raw = Some(1);
+        mock.dpi_raw[1] = 8;
+        let mut session = Session::open(mock, &i, 8);
+        let snap = session.snapshot(&base, true).unwrap();
+        assert_eq!(snap.battery.unwrap().charging, Some(true));
+        assert_eq!(snap.dpi.stages.len(), 3);
+        assert!(snap.polling_rate.values.contains(&8000));
+        session.switch_stage(DpiStage { index: 2, value: 1600 }, snap.dpi.stage_context().unwrap()).unwrap();
+        session.set_polling_rate(4000).unwrap();
+        session.channel.id = Some([2, 14]);
+        assert!(session.set_polling_rate(1000).is_err());
+        assert!(session.set_dpi(1200).is_err());
+        session.channel.id = Some([1, 1]);
+        session.channel.rate_code = 0xff;
+        assert!(session.set_polling_rate(1000).is_err());
+        assert_eq!(session.channel.writes.len(),2);
+        let wrong = v2_reply(8,64,V2_CMD_IDENTIFY,&[0,1,1,1,0,0]);
+        assert_eq!(parse_identity(&wrong,8,64),None);
     }
 
     #[test]

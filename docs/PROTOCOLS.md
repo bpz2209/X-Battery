@@ -2,6 +2,27 @@
 
 [English](PROTOCOLS.en.md) · [已实现兼容性](COMPATIBILITY.md)
 
+## v1.5.35 接收器适配
+
+以下功能依据协议资料独立实现，使用构造帧测试，仍需反馈设备实测。
+
+| 议题和设备 | USB ID | 行为与限制 | 协议依据 |
+| --- | --- | --- | --- |
+| #93 Rapoo V500PRO | `24AE:407B` | 在 `FF1C:0092` 用报告 4 查询，使用非零序号和 `1A 00`，过滤回显和迟到帧。 | [ferloom](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/635e25e0fed469080f0cc2307f6a15303d8a5502/src/drivers/known_receivers.rs#L377) · [EVision](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/635e25e0fed469080f0cc2307f6a15303d8a5502/src/drivers/evision.rs#L213-L219) |
+| #148 ROG Harpe II Ace | `0B05:1AD0` | 限 `ROG SPEEDNOVA 8K RECEIVER`。校验电量和当前配置后可切换档位及回报率。仅在 X/Y 相等、能保留 RGB 时允许修改当前 DPI。写后回读，掉电保持待验证。 | [rogctl](https://github.com/Humblemonk/rogctl/blob/8e2f4018f56f188ba85c0b50c63e23848f5fdb2b/src/protocol.rs#L870-L889) |
+| #162 ATK Zero 8K L1 | `373B:1155` | 电量和充电。配置限 `MI_03`、报告 8 和配对身份 `1,1`，复验配置后允许 DPI 和回报率写入，其他情况保留只读。 | [OpenATK](https://github.com/SunnybeeXD/OpenATK/blob/28cf78874843907753caf96c15e6a2a406a9d485/mouse/index.html#L823-L902) · [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/a83006e23eaefc21c0abdbcbaaff031ecf49bd90/src/bitmouse/index.ts#L462) |
+| #167 VGN V98Pro V4 8K | `391D:2A03` | 直接 `87` 查询无有效结果后尝试 `66` 分帧、逐帧确认及重组。休眠停止查询，充电状态暂留未知。 | [MyFinder](https://github.com/wushuai0802/myfinder-device-battery/blob/43ea590cacabd3f365cf6c39f88ce43cf407ed07/engine/providers/vgn_v4_keyboard.py#L445-L490) |
+| #139 MX301 PRO | `A8A5:2255` | 试验性只读。限 `MX301 PRO_2.4G` 的 65 字节无编号报告，查询 `55 30 A5`。参考实测型号为 MX300。 | [VelociHub](https://github.com/therehore/VelociHub/blob/f091525bcf3534925bf984871723cb9f88fa746f/Protocol/Mx300Protocol.cs#L143) |
+| #137 Dareu EM905 | `25A7:FA93` | 试验性只读。限同一物理接收器，`FF02` 发 Feature 8，`FF01` 收 Input 8/9，另需 `FF04` 匹配。上游未确认此 PID。 | [battery-hub](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/kysona.js#L275-L301) |
+| #174 DELUX M900 Pro 8K | `1D57:FA65` | 被动接收五字节广播，补充 `03 3D 40` 和 `03 50 40/41`。广播间隔内的空轮询不再重置离座计时。 | [ferloom](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/635e25e0fed469080f0cc2307f6a15303d8a5502/src/drivers/attackshark.rs#L22-L28) · [MyFinder](https://github.com/wushuai0802/myfinder-device-battery/blob/43ea590cacabd3f365cf6c39f88ce43cf407ed07/engine/providers/fa6x_passive.py#L162-L177) |
+| #176 MCHOSE V9 PRO | `291D:385D` | FF90 未通过校验时，仅在同一接收器的唯一 FF82 备用接口通过报告 55 校验后查询。 | [ferloom](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/635e25e0fed469080f0cc2307f6a15303d8a5502/src/drivers/mchose_v9.rs#L86-L101) |
+| #159 / #163 Rapoo M350 | `24AE:187B` | 仅在 2.4G 接收器 `FF00:000E` 被动监听 `BB B0`。只有 #163 确认了接收器 ID。 | [battery-hub](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/rapoo.js#L37-L70) |
+| #146 Rapoo VT9 Pro 1K | `24AE:185A` | 试验性读取 `0x0888` 档位表和 `0x0898` 当前档位，不提供写入。上游实测使用其他 PID。 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/6e3eac997b73cca1371e00fd859c6e899f3f9798/src/rapoo/index.ts#L105-L137) |
+| #177 MCHOSE G7 | `A8A5:2255` | 限产品名 `MCHOSE G7` 和 `FF01:0010` 65/65/0。去掉报告号 0 后，校验 `AA 30 A5 0B` 并读取电量和充电标志。 | [FerrisPulse](https://github.com/Ferris-echo/FerrisPulse/blob/457be39fddfc0f5061bd52c46db587572b35e5e5/docs/MCHOSE_G7_AND_MOONDROP_ADAPTATION.md#L9-L54) |
+| #179 HECATE G3M PRO | `320F:7065` | 限产品名 `G3M PRO` 和 `FF1C:0092` 64/64/0、报告 04。Octans 将此 PID 标作 G4M。仅查询 EVision 电量，状态 2 表示充电。 | [ferloom](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/635e25e0fed469080f0cc2307f6a15303d8a5502/src/drivers/known_receivers.rs#L319-L328) · [EVision](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/635e25e0fed469080f0cc2307f6a15303d8a5502/src/drivers/evision.rs#L132-L160) · [Octans](https://github.com/s0ng1v/Octans/blob/4ec55a17a3bc9a8c1b381f995148704d165a16ef/engine/prototable.h#L1801-L1803) |
+
+用已登录的 GitHub CLI 运行 `pwsh -File tools/check-upstreams.ps1`，也可手动触发[每周一运行的工作流](../.github/workflows/upstreams.yml)。检查结果列出各上游默认分支相对[已核对提交](../tools/upstreams.json)的差异链接。人工核对协议变化后再更新基准，不自动合入。
+
 ## v1.5.33 之后的接收器适配
 
 本轮根据 [Octans 协议表](https://github.com/s0ng1v/Octans/blob/4ec55a17a3bc9a8c1b381f995148704d165a16ef/engine/prototable.h)、[查询与解析逻辑](https://github.com/s0ng1v/Octans/blob/4ec55a17a3bc9a8c1b381f995148704d165a16ef/engine/family_request.c) 和 [Wireless-Device-Battery-Monitor 的 aula.rs、mchose.rs](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/ed292953dd4254bf6f9b9908586c2084516f6d41/src/drivers) 独立实现。以下路径只读取状态，均待反馈者实机验证。
@@ -10,7 +31,7 @@
 | --- | --- | --- |
 | #171 迈从 A5 Ultra | `0BDA:4762 / FF01:0001 / 21/0/65` | 允许 Windows HID 解析器确认 Feature 11。兼容缺少报告 ID 和 64 字节回复，仍校验 F9、载荷 VID、型号及电量。 |
 | #147 KZZI I75 | `3554:FA09 / FF02:0002 / 20/20/0` | 通用接收器未识别出型号且常规查询超时才通过中断 OUT 重试 `13 4A 00`，校验 4A 或 CA 回复的累加和。不能据此确认零售型号。 |
-| #146 雷柏 VT9 Pro 1K | `24AE:185A / FF00:000E / 32/32/0` | 限同组且序列号一致的唯一命令接口。发送 `BA A5 AA` 后读取 Input BA，失败时回到原有 BB 监听。未加入 DPI 读写。 |
+| #146 雷柏 VT9 Pro 1K | `24AE:185A / FF00:000E / 32/32/0` | 限同组且序列号一致的唯一命令接口。发送 `BA A5 AA` 后读取 Input BA，失败时回到原有 BB 监听。只读 DPI 见上表。 |
 | #123、#129 前行者 X23 | `A8A5:2255 / FF01:0010` | 限完整产品名。Pro 使用 64 字节 F0 报告，Max 使用 65 字节无编号报告。每台至少间隔 30 秒，拒绝零值与关机时仍可收到的固定满电帧。 |
 
 ## v1.5.32 反馈中的电量读取
@@ -106,7 +127,7 @@ OpenSCQ30 的已知完整 159 字节布局中，充电盒位于 body139；其它
 
 Windows 传输层仅剥离未编号报告的 Report 0 占位字节；非零输入报告 ID 保留在完整帧内。SpeedNova 和 HJS 解析器先校验该字节与描述符输入 ID 一致，再剥离并验证载荷长度；HJS 输入 ID 不要求与输出 F0 相同。回归测试使用真实传输层归一化函数，覆盖 Report 0、非零输入 ID、错误 ID 和短帧。
 
-这三条主动查询在同一通道锁内重新枚举并验证唯一管理集合、路径、产品和序列号。ATK 和 SpeedNova 成功后至少间隔 60 秒，失败退避 300 秒。为跟踪实体 DPI 按键，HJS（#120）接入后按最长 5 秒的周期调度，成功后至少间隔 3 秒，失败退避 15 秒。拔出清除状态，不发布缓存值。协议和生命周期测试仍需反馈设备实测确认。
+这三条主动查询在同一通道锁内重新枚举并验证唯一管理集合、路径、产品和序列号。ATK A87 Pro 成功后至少间隔 60 秒，失败退避 300 秒。为跟踪实体 DPI 按键，SpeedNova 和 HJS（#120）接入后按最长 5 秒的周期调度，成功后至少间隔 3 秒，失败退避 15 秒。拔出清除状态，不发布缓存值。协议和生命周期测试仍需反馈设备实测确认。
 
 #60 K75 依据 [FerrisPulse `457be39fddfc0f5061bd52c46db587572b35e5e5`](https://github.com/Ferris-echo/FerrisPulse/tree/457be39fddfc0f5061bd52c46db587572b35e5e5) 的 `KzziDeviceHelper.cs`：`13 05 01 00 02`，checksum 为前 19 字节之和；严格校验 `13 05 01 00 0A 02 00 00 00 00 37 00 01` 状态指纹与 checksum。仅展示接收器型号，不确认键盘在线、不查询已知不可靠的 4A 电量、不把状态字节当百分比。#57 的匿名 XInput 诊断仅包含 API 返回码、电池类型与档位，不保存按钮、轴、包号或把 slot 关联到 HID。
 
@@ -872,7 +893,7 @@ SE 路径匹配 2.4G 接收器 `391D:1A01 / FF01:0010`；描述符要求输入�
 
 核对 MyFinder `73d99e2087dd70ae8eef4199854e0c495a66f0bc` 的 `engine/providers/g3m.py`（SHA256 `520c397ec971eba8d8d49eb2720721c3b9bcf15bcf1e5f6426c3991ca848349b`）以及其引用的 BoBppy/g3mpro-macos `6271ac2` 协议事实。只独立实现电量读取，不复制上游代码或资源。
 
-仅接入 `320F:706E / FF1C:0092`，描述符必须证明输入、输出都只有 64 字节 Report `04`，同接口组唯一候选。请求为 `04 20 00 1A 06` 加 59 个零；byte 1 的 `20` 等于请求 byte 3 起的累加和。回复要求完整 64 字节、Report `04`、命令 `1A`、byte 7 不为 `FE/FF`，百分比 byte 8 为 0～100。原样请求回显、短包、错误报告 ID/命令和错误状态均拒绝。
+原接收器仅接入 `320F:706E / FF1C:0092`，描述符必须证明输入、输出都只有 64 字节 Report `04`，同接口组唯一候选。请求为 `04 20 00 1A 06` 加 59 个零；byte 1 的 `20` 等于请求 byte 3 起的累加和。回复要求完整 64 字节、Report `04`、命令 `1A`、byte 7 不为 `FE/FF`，百分比 byte 8 为 0～100。原样请求回显、短包、错误报告 ID/命令和错误状态均拒绝。
 
 回复校验和与充电字段没有确认依据，不猜测；只读、不开启配置会话、不读写 DPI、灯光、在线握手或固件。单次查询 1 秒，后台发布间隔上限 10 秒，失败不刷新旧样本，120 秒后旧值隐藏。测试使用按公开字段构造的合成帧，本项目没有 G3M PRO 实机，实际 caps、休眠唤醒、0%、物理电量和官方软件共存仍待验收。
 

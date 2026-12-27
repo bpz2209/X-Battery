@@ -806,9 +806,10 @@ fn preserve_configuration(snapshot: &mut crate::backends::Snapshot, previous: &D
         return;
     }
     let live = snapshot.dpi.clone();
-    // HJS returns a complete profile in the same poll as the battery. Do not
-    // overwrite new stage values/rate when only the inactive stages changed.
-    if snapshot.target.backend == crate::backends::BackendId::HjsS1V2 && live.current.is_some() {
+    // These read-only profiles arrive in the battery poll. An unconfirmed
+    // VT9 block must not present old stages as the current configuration.
+    if snapshot.target.backend == crate::backends::BackendId::RapooVt3Pro
+        || (snapshot.target.backend == crate::backends::BackendId::HjsS1V2 && live.current.is_some()) {
         return;
     }
     if dpi_context_changed(&live, &stored.dpi) { return; }

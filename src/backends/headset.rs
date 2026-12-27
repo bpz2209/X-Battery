@@ -107,12 +107,34 @@ fn pro_cache() -> &'static Mutex<ProCache> {
 }
 
 fn proven(api: &HidApi, i: &HidInterface) -> bool {
-    model(i).is_some()
-        && descriptor::Descriptor::open(api, i)
-            .is_some_and(|caps| caps.only_reports(i, 0x55, i.input_len, 0x55, 64)
-                || model(i) == Some(Model::MchoseV9Pro)
-                    && (caps.input_output_byte_reports(i, 0x55, 64, 64)
-                        || caps.initialized_input_output_report(i, 0x55, 64)))
+    model(i).is_some() && report_proven(api, i)
+}
+
+fn exact_pro(i: &HidInterface) -> bool {
+    (i.vendor_id, i.product_id, i.usage, i.input_len, i.output_len, i.feature_len)
+        == (0x291d, 0x385d, 1, 64, 64, 0) && matches!(i.usage_page, 0xff90 | 0xff82)
+        && i.product.trim().eq_ignore_ascii_case("MCHOSE V9 PRO")
+}
+
+fn report_proven(api: &HidApi, i: &HidInterface) -> bool {
+    descriptor::Descriptor::open(api, i).is_some_and(|caps| {
+        caps.only_reports(i, 0x55, i.input_len, 0x55, 64)
+            || ((i.vendor_id, i.product_id) == (0x291d, 0x385d)
+                && (caps.input_output_byte_reports(i, 0x55, 64, 64)
+                    || caps.initialized_input_output_report(i, 0x55, 64)
+                    || (exact_pro(i) && caps.can_initialize_io(i, 0x55, 64))))
+    })
+}
+
+// Keep FF90 as the stable card identity even when only the FF82 sibling
+// supports Report 55. Never send to the anchor solely because FF82 passed.
+fn pro_routes(primary: &HidInterface, interfaces: &[HidInterface],
+    mut prove: impl FnMut(&HidInterface) -> bool) -> Option<(bool, Option<HidInterface>)> {
+    let ready = prove(primary);
+    let alternate = pro_fallback_with(primary, interfaces, |i| {
+        i.serial == primary.serial && (ready || (exact_pro(primary) && exact_pro(i))) && prove(i)
+    });
+    (ready || alternate.is_some()).then_some((ready, alternate))
 }
 
 // The alternate collection is a transport for the existing FF90 target, never
@@ -168,8 +190,12 @@ fn exchange_battery(interface: &HidInterface, selected: Model, request: &[u8], t
 
 fn candidates<'a>(api: &HidApi, interfaces: &'a [HidInterface]) -> Vec<&'a HidInterface> {
     // Descriptor checks open Windows handles. Prove each collection once per scan.
-    let proven: Vec<_> = interfaces.iter().filter(|i|
-        (model(i) != Some(Model::MchoseX9) || x9_unique(i, interfaces)) && proven(api, i)).collect();
+    let proven: Vec<_> = interfaces.iter().filter(|i| match model(i) {
+        Some(Model::MchoseV9Pro) => pro_routes(i, interfaces, |s| report_proven(api, s)).is_some(),
+        Some(Model::MchoseX9) => x9_unique(i, interfaces) && proven(api, i),
+        Some(_) => proven(api, i),
+        None => false,
+    }).collect();
     let mut groups = BTreeMap::new();
     for interface in &proven {
         *groups.entry(channel::collection_group(interface)).or_insert(0usize) += 1;
@@ -441,22 +467,23 @@ impl DeviceBackend for Headset {
     fn read(&self, api: &HidApi, target: &Target, _: bool) -> Result<Snapshot, String> {
         let selected = model(target.hid()?)
             .ok_or_else(|| crate::i18n::translate("设备暂未响应，请唤醒或检查连接后重试"))?;
-        if target.backend != BackendId::Headset || !proven(api, target.hid()?) {
+        if target.backend != BackendId::Headset || target.address != 1
+            || (selected != Model::MchoseV9Pro && !proven(api, target.hid()?)) {
             return Err(crate::i18n::translate("设备暂未响应，请唤醒或检查连接后重试").into());
         }
         let lock = channel::lock(&channel::collection_group(target.hid()?));
         let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if selected == Model::MchoseV9Pro {
-            let primary = target.hid()?;
-            let parsed = read_pro_with(primary, pro_version(primary)?, || {
-                let report = enumeration::scan(api).ok()?;
-                pro_fallback_with(primary, &report.interfaces, |i| {
-                    descriptor::Descriptor::open(api, i).is_some_and(|caps| {
-                        caps.input_output_byte_reports(i, 0x55, 64, 64)
-                            || caps.initialized_input_output_report(i, 0x55, 64)
-                    })
-                })
-            }, |i, request, timeout| exchange_battery(i, selected, request, timeout).ok().flatten())?;
+            let old = target.hid()?;
+            let scan = enumeration::scan(api)?;
+            let primary = scan.interfaces.iter().find(|i| i.path.eq_ignore_ascii_case(&old.path)
+                && i.serial == old.serial && i.product == old.product && model(i) == Some(selected))
+                .ok_or("接收器连接状态发生变化，请刷新后重试")?;
+            let (ready, alternate) = pro_routes(primary, &scan.interfaces, |i| report_proven(api, i))
+                .ok_or("未找到可用的耳机电量接口")?;
+            let route = if ready { primary } else { alternate.as_ref().ok_or("未找到可用的耳机电量接口")? };
+            let parsed = read_pro_with(route, pro_version(primary)?, || if ready { alternate.clone() } else { None },
+                |i, request, timeout| exchange_battery(i, selected, request, timeout).ok().flatten())?;
             return Ok(snapshot(target, selected, parsed));
         }
         let response = exchange_battery(target.hid()?, selected, &query(), 1200)?;

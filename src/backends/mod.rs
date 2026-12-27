@@ -271,7 +271,7 @@ impl BackendId {
             Self::MchoseQhw => "MCHOSE QHW keyboard",
             Self::MchoseMouse => "MCHOSE Feature mouse",
             Self::MchoseModern => "MCHOSE 4D mouse",
-            Self::MchoseG3 => "MCHOSE G3 V2 / Pro",
+            Self::MchoseG3 => "MCHOSE G3 V2 / Pro / G7",
             Self::MchoseReadonly => "MCHOSE read-only Feature mouse",
             Self::Nuphy => "NuPhyIO keyboard",
             Self::WeikavMax102 => "WEIKAV MAX102",
@@ -409,8 +409,8 @@ impl BackendId {
     /// 被动状态采样需要及时发布到界面，不能沿用主动查询的长间隔。
     pub fn publish_interval_limit_ms(self) -> Option<u64> {
         match self {
-            Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd | Self::RogSpeedNova => Some(60_000),
-            Self::HjsS1V2 => Some(5_000),
+            Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd => Some(60_000),
+            Self::HjsS1V2 | Self::RogSpeedNova => Some(5_000),
             Self::NdiyN1 => Some(10_000),
             Self::BarracudaX => Some(60_000),
             Self::AppleTrackpad => Some(60_000),
@@ -801,7 +801,7 @@ pub fn has_configuration(backend: BackendId) -> bool {
     matches!(backend, BackendId::Logitech | BackendId::Rapoo | BackendId::Razer | BackendId::CompX
         | BackendId::AtkNano | BackendId::Dareu | BackendId::MchoseMouse | BackendId::Aula | BackendId::GearHub
         | BackendId::PageCommand | BackendId::SteelSeriesMouse | BackendId::CorsairMouse
-        | BackendId::ValkyrieM3)
+        | BackendId::ValkyrieM3 | BackendId::RogSpeedNova)
 }
 
 fn provider(backend: BackendId) -> &'static dyn DeviceBackend {
@@ -961,6 +961,7 @@ pub fn set_dpi(target: &Target, dpi: u16) -> Result<(), String> {
         BackendId::Logitech => logitech::Logitech.set_dpi(&api, target, dpi),
         BackendId::CompX => compx::CompX.set_dpi(&api, target, dpi),
         BackendId::AtkNano => atk_nano::AtkNano.set_dpi(&api, target, dpi),
+        BackendId::RogSpeedNova => issue_devices::RogSpeedNova.set_dpi(&api, target, dpi),
         BackendId::Razer => razer::Razer.set_dpi(&api, target, dpi),
         BackendId::SteelSeriesMouse => steelseries_mouse::SteelSeriesMouse.set_dpi(&api, target, dpi),
         BackendId::CorsairMouse => corsair_mouse::CorsairMouse.set_dpi(&api, target, dpi),
@@ -975,6 +976,7 @@ pub fn set_dpi_stage(target: &Target, stage: crate::device::DpiStage, context: c
         BackendId::Logitech => logitech::Logitech.set_dpi_stage(&api, target, stage, context),
         BackendId::CompX => compx::CompX.set_dpi_stage(&api, target, stage, context),
         BackendId::AtkNano => atk_nano::AtkNano.set_dpi_stage(&api, target, stage, context),
+        BackendId::RogSpeedNova => issue_devices::RogSpeedNova.set_dpi_stage(&api, target, stage, context),
         BackendId::Razer => razer::Razer.set_dpi_stage(&api, target, stage, context),
         BackendId::Rapoo => rapoo::Rapoo.set_dpi_stage(&api, target, stage, context),
         BackendId::Dareu => dareu::Dareu.set_dpi_stage(&api, target, stage, context),
@@ -1020,6 +1022,7 @@ pub fn set_polling_rate(target: &Target, hz: u16) -> Result<(), String> {
     match target.backend {
         BackendId::CompX => compx::CompX.set_polling_rate(&api, target, hz),
         BackendId::AtkNano => atk_nano::AtkNano.set_polling_rate(&api, target, hz),
+        BackendId::RogSpeedNova => issue_devices::RogSpeedNova.set_polling_rate(&api, target, hz),
         BackendId::Logitech => logitech::Logitech.set_polling_rate(&api, target, hz),
         BackendId::Razer => razer::Razer.set_polling_rate(&api, target, hz),
         BackendId::Rapoo => rapoo::Rapoo.set_polling_rate(&api, target, hz),

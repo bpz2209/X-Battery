@@ -10,13 +10,14 @@ const QUERY_TIMEOUT_MS: u32 = 2_500;
 fn management(i: &HidInterface) -> bool {
     matches!(
         (i.vendor_id, i.product_id),
-        (0x320f, 0x5088) | (0x373b, 0x1012)
+        (0x320f, 0x5088) | (0x373b, 0x1012) | (0x24ae, 0x407b)
     ) && i.usage_page == 0xff1c
         && i.usage == 0x0092
 }
 
 fn control(i: &HidInterface) -> bool {
     management(i) && i.input_len == 64 && i.output_len == 64
+        && (i.vendor_id != 0x24ae || i.feature_len == 0)
 }
 
 fn candidates(interfaces: &[HidInterface]) -> Vec<&HidInterface> {
@@ -32,7 +33,9 @@ fn proven(api: &HidApi, interface: &HidInterface) -> bool {
 fn target(i: &HidInterface) -> Target {
     let mut target = Target::new(BackendId::VgnKeyboard, i, 0);
     target.family = DeviceFamily::Keyboard;
-    if target.name.trim().is_empty() {
+    if i.vendor_id == 0x24ae {
+        target.name = "Rapoo V500PRO".into();
+    } else if target.name.trim().is_empty() {
         target.name = format!("2.4G {}", crate::tr!("键盘"));
     }
     target
@@ -57,12 +60,29 @@ fn battery(reply: &[u8]) -> Option<Battery> {
         voltage_mv: None, approximate: false, level: None })
 }
 
+fn decode(i: &HidInterface, query: &[u8], r: &[u8]) -> Option<Battery> {
+    if i.vendor_id != 0x24ae { return battery(r); }
+    // Match the Evision sequence, not a delayed reply to an earlier query.
+    if r.len() != 64 || query.len() != 64 || r[..4] != query[..4] || r[5..7] != [0, 0]
+        || r[8] > 100 || r[9] > 2 || (r[8], r[9]) == (0, 0) { return None; }
+    Some(Battery { percent: Some(r[8]), charging: Some(r[9] != 0),
+        estimated_percent: None, voltage_mv: None, approximate: false, level: None })
+}
+
 fn read_with(target: &Target, mut exchange: impl FnMut(&[u8], u32) -> Option<Vec<u8>>)
     -> Result<Snapshot, String> {
     let fail = || crate::i18n::translate("设备暂未响应，请唤醒或检查连接后重试").to_string();
     if !control(target.hid()?) { return Err(fail()); }
-    let reply = exchange(&request(), QUERY_TIMEOUT_MS).ok_or_else(fail)?;
-    let battery = battery(&reply).ok_or_else(fail)?;
+    let mut packet = request();
+    if target.hid()?.vendor_id == 0x24ae {
+        use std::sync::atomic::{AtomicU16, Ordering};
+        static NEXT: AtomicU16 = AtomicU16::new(1);
+        let sequence = NEXT.fetch_add(1, Ordering::Relaxed).max(1);
+        packet[1..3].copy_from_slice(&sequence.to_le_bytes());
+        packet[4] = 0;
+    }
+    let reply = exchange(&packet, QUERY_TIMEOUT_MS).ok_or_else(fail)?;
+    let battery = decode(target.hid()?, &packet, &reply).ok_or_else(fail)?;
     Ok(Snapshot { target: target.clone(), battery: Some(battery), battery_at: Some(Instant::now()),
         battery_unavailable: false, connected: true, dpi: Dpi::default(), polling_rate: Default::default() ,
  sensor_mode: Default::default(),})
@@ -81,7 +101,8 @@ impl DeviceBackend for VgnKeyboard {
         let mut device = HidDevice::open(interface)?;
         read_with(target, |request, timeout| {
             let started = Instant::now();
-            let response = device.transact(request, timeout, |r| battery(r).is_some() || asleep(r));
+            let response = device.transact(request, timeout, |r| decode(interface, request, r).is_some()
+                || (interface.vendor_id != 0x24ae && asleep(r)));
             let sleep = response.as_deref().is_some_and(asleep);
             trace::record(interface, BackendId::VgnKeyboard,
                 if sleep { "query-battery-asleep" } else { "query-battery" }, 4, 0x1a, request.len(),
@@ -101,6 +122,30 @@ mod tests {
             vendor_id: 0x320f, product_id: 0x5088, usage_page: 0xff1c, usage: 0x92,
             input_len: 64, output_len: 64, feature_len: 0, serial: "shared".into(),
             product: "Wireless Gaming Keyboard".into() }
+    }
+
+    #[test]
+    fn v500pro_uses_evision_and_filters_echoes() {
+        let mut i = interface();
+        i.vendor_id = 0x24ae;
+        i.product_id = 0x407b;
+        let t = target(&i);
+        let b = read_with(&t, |q, _| {
+            assert_eq!((q[0], q[3], q[4]), (4, 0x1a, 0));
+            assert_ne!(&q[1..3], &[0, 0]);
+            assert!(decode(&i, q, q).is_none());
+            let mut r = q.to_vec();
+            r[8] = 68;
+            r[9] = 2;
+            r[1] ^= 1;
+            assert!(decode(&i, q, &r).is_none());
+            r[1] ^= 1;
+            assert!(battery(&r).is_none());
+            Some(r)
+        }).unwrap().battery.unwrap();
+        assert_eq!((b.percent, b.charging), (Some(68), Some(true)));
+        i.feature_len = 1;
+        assert!(!control(&i));
     }
 
     #[test]

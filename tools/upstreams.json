@@ -1,0 +1,20 @@
+[
+  {"repo":"SteveWang92/peripheral-battery-tray","commit":"340ef9cf2e66d20dc15676fc659a1d14bdf3f305","issues":"#158"},
+  {"repo":"seerge/g-helper","commit":"ddece35f5cb3b19b46ad88db1e06d3db036f511f","issues":"#158"},
+  {"repo":"OpenMouse-Project/mouse-protocol","commit":"6e3eac997b73cca1371e00fd859c6e899f3f9798","issues":"#146 #148 #156 #162"},
+  {"repo":"OZX-OG/hyperx-battery-logger","commit":"03877d79ac63e2772c9a59c4b4f500701ed0a6fa","issues":"#168"},
+  {"repo":"GuacamoleGH/HyperX-Battery-Tray","commit":"cf57ee2e61180ababf3b52bee5f57ba775835c62","issues":"#168"},
+  {"repo":"NB-Group/g5moused","commit":"f4ec007f37e660d0c8e72172fbdb55afc453ef69","issues":"#123 #129 #139"},
+  {"repo":"battery-hub/battery-hub","commit":"b4062f7d57128b92d819fd7f989e29a7dbc31002","issues":"#137 #139 #159 #160 #163 #167"},
+  {"repo":"therehore/VelociHub","commit":"f091525bcf3534925bf984871723cb9f88fa746f","issues":"#139"},
+  {"repo":"SunnybeeXD/OpenATK","commit":"28cf78874843907753caf96c15e6a2a406a9d485","issues":"#162"},
+  {"repo":"Humblemonk/rogctl","commit":"8e2f4018f56f188ba85c0b50c63e23848f5fdb2b","issues":"#148"},
+  {"repo":"LesleyMurfin/magic-tray","commit":"f276cc5f5ebfa94d1acaba38505d1d6f7687d361","issues":"#153"},
+  {"repo":"Zeruh31/batterybar","commit":"20c3eca797ee028797dd1144120932e8d03da3b9","issues":"#145 #169"},
+  {"repo":"Jackwmtr/flydigi-apex4-linux","commit":"afd2e431485e1207dd497eb27d5d813bd7a0fd1a","issues":"#169"},
+  {"repo":"wushuai0802/myfinder-device-battery","commit":"43ea590cacabd3f365cf6c39f88ce43cf407ed07","issues":"#157 #167 #174"},
+  {"repo":"s0ng1v/Octans","commit":"4ec55a17a3bc9a8c1b381f995148704d165a16ef","issues":"#123 #129 #146 #147 #179"},
+  {"repo":"ferloom/Wireless-Device-Battery-Monitor","commit":"635e25e0fed469080f0cc2307f6a15303d8a5502","issues":"#93 #157 #160 #174 #176 #179"},
+  {"repo":"NEO-LAX/kz-control-linux","commit":"59db06832eee8b429b1f4dc7ba0ba2faff73aca2","issues":"#147"},
+  {"repo":"Ferris-echo/FerrisPulse","commit":"457be39fddfc0f5061bd52c46db587572b35e5e5","issues":"#146 #157 #177"}
+]

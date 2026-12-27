@@ -620,19 +620,24 @@ impl HidDevice {
 
     /// 仅发送单向 Output report（用于无回复帧的配置命令），返回写句柄是否成功提交。
     pub fn write_output(&mut self, packet: &[u8], timeout_ms: u32) -> bool {
-        self.write_output_inner(packet, timeout_ms, false)
+        self.write_output_inner(packet, timeout_ms, false, true)
+    }
+
+    /// Acknowledge or continue a multi-report exchange without losing queued fragments.
+    pub(crate) fn write_continuation(&mut self, packet: &[u8], timeout_ms: u32) -> bool {
+        self.write_output_inner(packet, timeout_ms, false, false)
     }
 
     /// 仅通过控制端点 SET_REPORT 发送单向 Output report，返回是否成功提交。
     pub fn write_control_output(&mut self, packet: &[u8], timeout_ms: u32) -> bool {
-        self.write_output_inner(packet, timeout_ms, true)
+        self.write_output_inner(packet, timeout_ms, true, true)
     }
 
-    fn write_output_inner(&mut self, packet: &[u8], timeout_ms: u32, control: bool) -> bool {
+    fn write_output_inner(&mut self, packet: &[u8], timeout_ms: u32, control: bool, drain: bool) -> bool {
         if !self.writable || packet.is_empty() || packet.len() > self.out_len as usize {
             return false;
         }
-        self.drain();
+        if drain { self.drain(); }
         let mut padded = vec![0; self.out_len as usize];
         padded[..packet.len()].copy_from_slice(packet);
         self.write_ov = Overlapped { h_event: self.write_event, ..Default::default() };

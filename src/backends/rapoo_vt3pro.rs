@@ -9,13 +9,19 @@ const LENGTH: u16 = 7;
 const UNAVAILABLE: &str = "设备暂未响应，请唤醒或检查连接后重试";
 
 fn control(i: &HidInterface) -> bool {
+    if (i.vendor_id, i.product_id) == (0x24ae, 0x187b) {
+        return (i.usage_page, i.usage, i.input_len, i.output_len, i.feature_len)
+            == (0xff00, 0x0e, 32, 32, 0);
+    }
     i.vendor_id == 0x24ae && matches!(i.product_id, 0x1244 | 0x185a | 0x1205) && i.usage_page == 0xff00
         && i.usage == 2 && i.input_len == LENGTH && i.output_len == LENGTH && i.feature_len == 0
 }
 
 fn proven(api: &HidApi, i: &HidInterface) -> bool {
     control(i) && descriptor::Descriptor::open(api, i)
-        .is_some_and(|d| d.input_report_ids(i, LENGTH, &[REPORT]))
+        .is_some_and(|d| if i.product_id == 0x187b {
+            d.has_input_report(i, REPORT, 32)
+        } else { d.input_report_ids(i, LENGTH, &[REPORT]) })
 }
 
 fn discover_with(interfaces: &[HidInterface], proof: impl Fn(&HidInterface) -> bool) -> Vec<Target> {
@@ -25,6 +31,7 @@ fn discover_with(interfaces: &[HidInterface], proof: impl Fn(&HidInterface) -> b
             let mut target = Target::new(BackendId::RapooVt3Pro, i, 0);
             target.name = match i.product_id {
                 0x185a => "Rapoo VT9Pro",
+                0x187b => "Rapoo M350",
                 0x1205 => "Rapoo VT9 Pro 4K",
                 _ => "Rapoo VT3 PRO MAX",
             }.into();
@@ -44,11 +51,17 @@ fn read_with(target: &Target, mut receive: impl FnMut(u32) -> Option<Vec<u8>>) -
     if target.backend != BackendId::RapooVt3Pro || target.address != 0 || !control(target.hid()?) {
         return Err(UNAVAILABLE.into());
     }
-    let deadline = Instant::now() + Duration::from_millis(3500);
+    let m350 = target.hid()?.product_id == 0x187b;
+    let deadline = Instant::now() + Duration::from_millis(if m350 { 10_500 } else { 3500 });
     for _ in 0..32 {
         let Some(left) = deadline.checked_duration_since(Instant::now()) else { break; };
         let Some(frame) = receive(left.as_millis().max(1) as u32) else { break; };
-        if let Some(battery) = battery(&frame) {
+        let status = if m350 {
+            // A short BB input may be padded to the collection's 32-byte capacity.
+            if !matches!(frame.len(), 7 | 32) || frame[6] == 0 { continue; }
+            &frame[..7]
+        } else { &frame[..] };
+        if let Some(battery) = battery(status) {
             return Ok(Snapshot { target: target.clone(), battery: Some(battery), battery_at: Some(Instant::now()),
                 connected: true, battery_unavailable: false, dpi: Dpi::default(),
                 polling_rate: Default::default(), sensor_mode: Default::default() });
@@ -67,20 +80,35 @@ impl DeviceBackend for RapooVt3Pro {
         if target.backend != BackendId::RapooVt3Pro || target.address != 0 || !proven(api, i) {
             return Err(UNAVAILABLE.into());
         }
+        let mut dpi = Dpi::default();
         if i.product_id == 0x185a {
-            if let Some(battery) = super::rapoo_legacy::vt9_battery(api, i) {
+            let (battery, live) = super::rapoo_legacy::vt9_status(api, i).unwrap_or_default();
+            dpi = live;
+            if let Some(battery) = battery {
                 return Ok(Snapshot { target: target.clone(), battery: Some(battery),
                     battery_at: Some(Instant::now()), connected: true, battery_unavailable: false,
-                    dpi: Dpi::default(), polling_rate: Default::default(), sensor_mode: Default::default() });
+                    dpi, polling_rate: Default::default(), sensor_mode: Default::default() });
             }
         }
         let mut device = HidDevice::open_read_only(i)?;
         let started = Instant::now();
-        let result = read_with(target, |timeout| device.read_report(timeout));
+        let mut received = 0;
+        let result = read_with(target, |timeout| {
+            let frame = device.read_report(timeout)?;
+            received = frame.len();
+            Some(frame)
+        });
         trace::record(i, target.backend, "receive-status", 0, REPORT, 0,
-            if result.is_ok() { usize::from(LENGTH) } else { 0 }, started,
+            received, started,
             if result.is_ok() { trace::Outcome::Ok } else { trace::Outcome::NoReply });
-        result
+        if result.is_err() && dpi.current.is_some() {
+            return Ok(Snapshot { target: target.clone(), battery: None, battery_at: None,
+                connected: true, battery_unavailable: false, dpi,
+                polling_rate: Default::default(), sensor_mode: Default::default() });
+        }
+        let mut snapshot = result?;
+        snapshot.dpi = dpi;
+        Ok(snapshot)
     }
 }
 
@@ -127,6 +155,27 @@ mod tests {
         assert!(read_with(&targets[1], |_| None).is_err());
         let mut wrong = targets[0].clone(); wrong.address = 1;
         assert!(read_with(&wrong, |_| panic!("wrong target")).is_err());
+    }
+
+    #[test]
+    fn m350_only_listens_on_the_32_byte_control_collection() {
+        let mut i = interface("m350");
+        i.product_id = 0x187b;
+        assert!(!control(&i));
+        i.usage = 0xe;
+        i.input_len = 32;
+        i.output_len = 32;
+        let t = discover_with(std::slice::from_ref(&i), |_| true).pop().unwrap();
+        assert_eq!(t.name, "Rapoo M350");
+        i.usage_page = 0xffef;
+        assert!(!control(&i));
+        let mut valid = vec![REPORT, 0xb0, 0, 0, 0, 2, 67];
+        valid.resize(32, 0);
+        let mut frames = vec![valid, vec![REPORT,0xb0,0,0,0,1,0], vec![0xba;32],vec![REPORT;6]];
+        let s = read_with(&t, |_| frames.pop()).unwrap();
+        let b = s.battery.unwrap();
+        assert_eq!((b.percent,b.charging), (Some(67),Some(true)));
+        assert!(!s.dpi.writable);
     }
 
     #[test]
