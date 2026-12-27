@@ -76,12 +76,22 @@ fn native_font(candidates: &[(&str, f32)], scale: f32, weight: i32) -> Option<Fo
     None
 }
 
+// Same outline and logical dimensions for the taskbar mask and layered desktop widget.
+const BOLT: [(f32, f32); 7] = [(0.5, 0.0), (1.0, 0.0), (0.6, 0.4), (1.0, 0.4),
+    (0.15, 1.0), (0.35, 0.6), (0.0, 0.6)];
+const BOLT_SIZE: (f32, f32) = (8., 12.);
+
+pub(super) fn charging_mark(p: &mut crate::ui::gfx::Painter, left: f32, cy: f32) {
+    let color = crate::ui::theme::CHARGING_GREEN;
+    let (w, h) = BOLT_SIZE;
+    p.fill_polygon(&BOLT.map(|(x, y)| (left + x * w, cy + (y - 0.5) * h)), color, color);
+}
+
 struct Mask { width: i32, height: i32, alpha: Vec<u8> }
 impl Mask {
     fn charging_bolt(scale: f32) -> Self {
-        let (width, height) = (px(8.0, scale), px(12.0, scale));
-        let outline = [(0.5, 0.0), (1.0, 0.0), (0.6, 0.4), (1.0, 0.4),
-            (0.15, 1.0), (0.35, 0.6), (0.0, 0.6)];
+        let (width, height) = (px(BOLT_SIZE.0, scale), px(BOLT_SIZE.1, scale));
+        let outline = &BOLT;
         let mut alpha = Vec::with_capacity((width * height) as usize);
         for y in 0..height {
             for x in 0..width {

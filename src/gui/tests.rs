@@ -151,7 +151,7 @@ use super::actions::apply_edit;
     fn config_actions() -> Vec<Act> {
         let language = if crate::i18n::english() { 1 } else { 2 };
         vec![
-            Act::ToggleDeviceTray, Act::SetTheme(2), Act::SetTheme(0),
+            Act::ToggleDesktop, Act::SetTheme(2), Act::SetTheme(0),
             Act::PickDrop(Drop::Language, language), Act::PickDrop(Drop::UiScale, 3), Act::PickDrop(Drop::TrayDevice, 1),
             Act::PickDrop(Drop::TrayKind, 2), Act::PickDrop(Drop::Refresh, 0),
             Act::PickDrop(Drop::CacheTtl, 0), Act::PickDrop(Drop::CloseMode, 2),
@@ -396,11 +396,66 @@ use super::actions::apply_edit;
         assert!(env.cfg().taskbar_widget_enabled);
         assert_eq!(env.cfg().tray_key(TraySlot::Primary), Some(FIRST_DEVICE));
         assert_eq!(env.cfg().tray_key(TraySlot::Secondary), Some(SECOND_DEVICE));
-        handle_act(Act::ToggleDeviceTray, &env);
+        handle_act(Act::PickDrop(Drop::TrayDevice, 1), &env);
         assert_eq!(env.cfg().tray_key(TraySlot::Primary), Some(SECOND_DEVICE));
-        handle_act(Act::SetSecondaryTrayDevice, &env);
+        handle_act(Act::PickDrop(Drop::TraySecondary, 1), &env);
         assert_eq!(env.cfg().tray_key(TraySlot::Secondary), Some(SECOND_DEVICE));
         assert_eq!(env.cfg().tray_icon_style, TrayIconStyle::ConcentricRings);
+    }
+
+    #[test]
+    fn desktop_size_preview_commit_cancel_and_reset_are_independent_of_opacity() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fixture = Fixture::new();
+        let saves = Cell::new(0);
+        let save = |_: &Settings| { saves.set(saves.get() + 1); Ok(()) };
+        let env = fixture.env(&save);
+        let original = env.cfg().desktop;
+        handle_act(Act::SetSlide(Slide::DesktopScale, 1.), &env);
+        let mut preview = original.clone();
+        fixture.canvas.with_ui(|ui| ui.preview_desktop(&mut preview));
+        assert_eq!(preview.scale, 200);
+        assert_eq!(env.cfg().desktop, original);
+        assert_eq!(saves.get(), 0);
+        handle_act(Act::CommitSlide(Slide::DesktopScale), &env);
+        assert_eq!(saves.get(), 1);
+        assert_eq!(env.cfg().desktop, preview);
+        fixture.canvas.with_ui_mut(|ui| {
+            ui.pointer.dragging = Some(Slide::DesktopScale);
+            ui.set_live_frac(Slide::DesktopScale, 0.);
+            ui.cancel_press();
+            assert_eq!(ui.live_frac(Slide::DesktopScale), None);
+        });
+        handle_act(Act::ResetDesktopScale, &env);
+        assert_eq!(env.cfg().desktop, original);
+        assert_eq!(saves.get(), 2);
+        lock_shared(&fixture.shared).cfg.desktop.locked = true;
+        handle_act(Act::SetSlide(Slide::DesktopScale, 0.), &env);
+        handle_act(Act::CommitSlide(Slide::DesktopScale), &env);
+        handle_act(Act::ResetDesktopScale, &env);
+        assert_eq!(saves.get(), 2);
+        handle_act(Act::UnlockDesktop, &env);
+        assert_eq!(env.cfg().desktop, original);
+    }
+
+    #[test]
+    fn settings_remembers_the_opening_page_even_when_home_retains_a_selection() {
+        use crate::ui::widget::SettingsSection;
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fixture = Fixture::new();
+        let env = fixture.env(&|_| Ok(()));
+        fixture.canvas.with_ui_mut(|ui| ui.select_device(SECOND_DEVICE));
+        for source in [Page::Home, Page::Battery, Page::Perf, Page::Light, Page::Keys] {
+            handle_act(Act::Nav(source), &env);
+            handle_act(Act::Nav(Page::Settings), &env);
+            handle_act(Act::SettingsSection(SettingsSection::About), &env);
+            handle_act(Act::Nav(Page::Settings), &env);
+            fixture.canvas.with_ui_mut(|ui| {
+                assert_eq!(ui.selected_device.as_deref(), Some(SECOND_DEVICE));
+                assert_eq!(ui.settings_back_page(), source);
+                assert_eq!(ui.escape_action(), Some(Act::Nav(source)));
+            });
+        }
     }
 
     #[test]
@@ -435,7 +490,7 @@ use super::actions::apply_edit;
             s.replace_mock_readings(devices.clone());
             assert!(s.readings.is_empty());
         }
-        handle_act(Act::ManageHiddenDevices, &env);
+        handle_act(Act::ManageDisplay, &env);
         assert_eq!(fixture.canvas.with_ui(|ui| ui.page), Page::Settings);
         handle_act(Act::RestoreDevice(id), &env);
         let mut s = lock_shared(&fixture.shared);
@@ -484,11 +539,11 @@ use super::actions::apply_edit;
         assert!(env.cfg().uses_multi_tray_icons());
         assert!(env.cfg().device_in_tray_multi(SECOND_DEVICE));
 
-        // 选中设备在多设备平铺下点击 ToggleDeviceTray 切换其独立托盘开关。
-        handle_act(Act::ToggleDeviceTray, &env);
+        let toggle = Act::ToggleMultiTray(u64::from_str_radix(SECOND_DEVICE, 16).unwrap());
+        handle_act(toggle, &env);
         assert!(!env.cfg().device_in_tray_multi(SECOND_DEVICE));
         assert!(!env.cfg().is_device_shown_in_tray(SECOND_DEVICE));
-        handle_act(Act::ToggleDeviceTray, &env);
+        handle_act(toggle, &env);
         assert!(env.cfg().device_in_tray_multi(SECOND_DEVICE));
 
         // 切换到双设备样式后保留 tray_multi_icons 偏好，切回电量数字仍生效。
@@ -1539,7 +1594,22 @@ use super::store_updates::StorePreparation;
     }
 
     #[test]
+    fn area_reorder_preserves_hidden_slots_and_rejects_stale_lists() {
+        use crate::settings::DisplayArea::{Home, Panel};
+        let list = crate::mock::parse("mouse|A|70|0\nkeyboard|B|60|0\nheadset|C|80|0");
+        let mut cfg = Settings::default();
+        let [a, b, c] = [0, 1, 2].map(|i| list[i].key.clone());
+        cfg.toggle_area(Home, &b);
+        let keys = [a.clone(), c.clone()];
+        assert!(reordered_area_keys(&keys, &list, 1, 0, &cfg, Panel).is_none());
+        assert_eq!(reordered_area_keys(&keys, &list, 1, 0, &cfg, Home), Some(vec![c, b, a]));
+    }
+
+    #[test]
     fn queued_device_reorder_cannot_reorder_a_changed_list() {
+        let reordered_device_keys = |shown: &[String], list: &[DeviceReading], from, to| {
+            reordered_area_keys(shown, list, from, to, &Settings::default(), crate::settings::DisplayArea::Home)
+        };
         let displayed = vec!["mouse".into(), "keyboard".into(), "headset".into()];
         let mut readings: Vec<_> = displayed.iter().map(|key: &String| DeviceReading {
             key: key.clone(), ..Default::default()
@@ -4196,11 +4266,20 @@ use super::store_updates::StorePreparation;
         let old_key = "0123456789abcdef";
         let new_key = "fedcba9876543210";
         promo_shared.cfg.set_device_in_taskbar(old_key, false);
+        use crate::settings::DisplayArea;
+        let areas = [DisplayArea::Home, DisplayArea::Panel, DisplayArea::Desktop];
+        for area in areas {
+            promo_shared.cfg.toggle_area(area, old_key);
+        }
         promo_shared.cfg.set_device_low_threshold(old_key, Some(30));
         promo_shared.full_alert_state.insert(old_key.into(), FullAlertState::Armed);
         assert!(promo_shared.promote_device_key(old_key, new_key));
         assert!(promo_shared.cfg.device_in_taskbar(old_key));
         assert!(!promo_shared.cfg.device_in_taskbar(new_key));
+        for area in areas {
+            assert!(promo_shared.cfg.visible_in(area, old_key));
+            assert!(!promo_shared.cfg.visible_in(area, new_key));
+        }
         assert_eq!(promo_shared.cfg.device_low_threshold(old_key), None);
         assert_eq!(promo_shared.cfg.device_low_threshold(new_key), Some(30));
         assert_eq!(

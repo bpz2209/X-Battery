@@ -388,10 +388,12 @@ fn full_battery_alert(level: u8, charging: bool, state: &mut FullAlertState) -> 
     }
 }
 
-fn persist_device_reorder(shared: &mut Shared, displayed: &[String], from: usize, to: usize) {
+fn persist_device_reorder(shared: &mut Shared, displayed: &[String], from: usize, to: usize,
+    area: settings::DisplayArea) {
     // 排列是用户偏好，与品牌读数分开保存。
     // Validate and save while holding the same lock as backend publication.
-    let Some(order) = reordered_device_keys(displayed, &shared.readings, from, to) else { return; };
+    let Some(order) = reordered_area_keys(displayed, &shared.readings, from, to, &shared.cfg, area)
+        else { return; };
     let mut cfg = shared.cfg.clone();
     cfg.set_device_order(order);
     match settings::save(&cfg) {
@@ -423,16 +425,24 @@ fn window_close_action(mode: &str, tray_enabled: bool, taskbar_visible: bool) ->
     }
 }
 
-fn reordered_device_keys(
+fn reordered_area_keys(
     displayed: &[String], readings: &[crate::device::DeviceReading], from: usize, to: usize,
+    cfg: &Settings, area: settings::DisplayArea,
 ) -> Option<Vec<String>> {
+    let slots: Vec<_> = readings.iter().enumerate()
+        .filter_map(|(i, r)| cfg.visible_in(area, &r.key).then_some(i)).collect();
     if from == to || from >= displayed.len() || to >= displayed.len()
-        || displayed.iter().ne(readings.iter().map(|reading| &reading.key)) {
+        || displayed.iter().ne(slots.iter().map(|&i| &readings[i].key)) {
         return None;
     }
-    let mut order = displayed.to_vec();
-    let key = order.remove(from);
-    order.insert(to, key);
+    // Move only keys in visible slots. Hidden rows keep their original indices.
+    let mut order: Vec<_> = readings.iter().map(|r| r.key.clone()).collect();
+    let mut visible = displayed.to_vec();
+    let key = visible.remove(from);
+    visible.insert(to, key);
+    for (i, key) in slots.into_iter().zip(visible) {
+        order[i] = key;
+    }
     Some(order)
 }
 
@@ -880,6 +890,8 @@ fn merge_additional_update(shared: &mut Shared, backend: crate::backends::Backen
             if old!=snapshot.target.key && (shared.cfg.device_names.contains_key(&old)
                 || shared.cfg.device_tray.contains_key(&old) || shared.cfg.dpi_presets.contains_key(&old)
                 || shared.cfg.hidden_devices.contains_key(&old)
+                || shared.cfg.home_hidden.contains(&old) || shared.cfg.panel_hidden.contains(&old)
+                || shared.cfg.taskbar_hidden.contains(&old) || shared.cfg.desktop_hidden.contains(&old)
                 || shared.cfg.device_order.contains(&old) || shared.cfg.tray_device.as_ref()==Some(&old)
                 || shared.cfg.tray_secondary_device.as_ref() == Some(&old)) {
                 if shared.promote_device_key(&old,&snapshot.target.key) {shared.device_keys_dirty=true;}
@@ -1440,9 +1452,12 @@ impl Shared {
             self.cfg.hidden_devices.entry(new.to_owned()).or_insert(name);
             changed = true;
         }
-        if self.cfg.taskbar_hidden.remove(&old.to_ascii_lowercase()) {
-            self.cfg.taskbar_hidden.insert(new.to_ascii_lowercase());
-            changed = true;
+        for set in [&mut self.cfg.taskbar_hidden, &mut self.cfg.home_hidden,
+            &mut self.cfg.panel_hidden, &mut self.cfg.desktop_hidden] {
+            if set.remove(&old.to_ascii_lowercase()) {
+                set.insert(new.to_ascii_lowercase());
+                changed = true;
+            }
         }
         let old_low_key = old.to_ascii_lowercase();
         let new_low_key = new.to_ascii_lowercase();
@@ -1898,8 +1913,15 @@ fn capture_paint_snapshot(shared: &Arc<Mutex<Shared>>, ui: &mut crate::ui::widge
                 ui.selected_device = Some(key.clone());
             }
         }
-        let readings = s.readings.clone();
-        ui.sync_devices(&readings);
+        let mut readings = s.readings.clone();
+        if ui.page != Page::Home {
+            ui.sync_devices(&readings);
+        }
+        if ui.page == Page::Home {
+            readings.retain(|r| s.cfg.visible_in(settings::DisplayArea::Home, &r.key));
+            ui.home_excluded = readings.len() < s.readings.len();
+            ui.sync_devices(&readings);
+        }
         s.active_key = ui.selected_device.clone();
         s.detail_key = matches!(ui.page, Page::Perf | Page::Light | Page::Keys)
             .then(|| ui.selected_device.clone())
@@ -3311,6 +3333,8 @@ pub fn run(
         .map_err(|e| crate::trf!("窗口缩放处理初始化失败：{e}", e = e))?;
 
     let wh = window.handle;
+    let desktop = Rc::new(crate::taskbar_widget::desktop::Desktop::new(message_hwnd));
+    let desktop_updates = Rc::clone(&desktop);
     let taskbar_updates = Rc::clone(&taskbar_widget);
     let handler = nwg::full_bind_event_handler(&wh, move |evt, evt_data, _handle| {
         use nwg::Event as E;
@@ -3499,7 +3523,7 @@ pub fn run(
                             }
                         }
                         Action::ReorderDevices(displayed, from, to) => {
-                            persist_device_reorder(&mut lock_shared(&shared_e), &displayed, from, to);
+                            persist_device_reorder(&mut lock_shared(&shared_e), &displayed, from, to, settings::DisplayArea::Panel);
                         }
                         Action::OpenDevice(key) => {
                             popup_events.hide();
@@ -3524,7 +3548,7 @@ pub fn run(
                             popup_events.hide();
                             match action {
                                 Action::Settings => canvas.with_ui_mut(|u| {
-                                    u.page = Page::Settings;
+                                    u.open_settings(Page::Home);
                                     u.initial_route_done = true;
                                 }),
                                 Action::Main => canvas.with_ui_mut(|u| {
@@ -3607,7 +3631,7 @@ pub fn run(
                     }
                     let notify_low = s.cfg.notify_low_battery;
                     let notify_full = s.cfg.notify_full_battery;
-                    let (readings, cfg, dpi, estimates, generation) = (
+                    let (readings, mut cfg, dpi, estimates, generation) = (
                         s.readings.clone(),
                         s.cfg.clone(),
                         popup_dpi_states(&s),
@@ -3621,6 +3645,8 @@ pub fn run(
                     }
                     drop(s);
                     tray.sync(&readings, &cfg);
+                    canvas.with_ui(|u| u.preview_desktop(&mut cfg.desktop));
+                    desktop_updates.sync(&readings, &cfg);
                     taskbar_updates.sync(
                         cfg.taskbar_widget_enabled,
                         taskbar_strip_content(&readings, &cfg),
@@ -3689,8 +3715,62 @@ pub fn run(
                 tray_tb.re_add();
                 return Some(0);
             }
+            if msg == crate::taskbar_widget::desktop::CALLBACK && desktop.matches(lp) {
+                use crate::taskbar_widget::desktop as dw;
+                if wp == dw::HOVER_CHANGED {
+                    desktop.tick();
+                } else if matches!(wp, dw::MOVED | dw::LOCK | dw::TOPMOST | dw::RESIZED) {
+                    let scale = if wp == dw::RESIZED { desktop.finish_resize() } else { None };
+                    if let Some(pos) = desktop.position() {
+                        let mut s = lock_shared(&shared_tray);
+                        let mut cfg = s.cfg.clone();
+                        match wp {
+                            dw::MOVED if !cfg.desktop.locked => cfg.desktop.position = Some(pos),
+                            dw::RESIZED if !cfg.desktop.locked => {
+                                if let Some(percent) = scale {
+                                    cfg.desktop.scale = percent;
+                                    cfg.desktop.position = Some(pos);
+                                }
+                            }
+                            dw::LOCK => {
+                                cfg.desktop.locked = !cfg.desktop.locked;
+                                if cfg.desktop.locked { cfg.desktop.position = Some(pos); }
+                            }
+                            dw::TOPMOST => cfg.desktop.topmost = !cfg.desktop.topmost,
+                            _ => {}
+                        }
+                        if !s.store_update_pending && cfg.desktop != s.cfg.desktop {
+                            match settings::save(&cfg) {
+                                Ok(()) => s.cfg.desktop = cfg.desktop,
+                                Err(e) => crate::diagnostics::event("desktop_position_save_failed", &e),
+                            }
+                        }
+                        let (list, cfg) = (s.readings.clone(), s.cfg.clone());
+                        drop(s);
+                        desktop.sync(&list, &cfg);
+                        if wp != dw::MOVED { canvas_tray.repaint_now(); }
+                    }
+                } else if matches!(wp, dw::HOME | dw::SETTINGS) {
+                    popup_tray.hide();
+                    canvas_tray.with_ui_mut(|u| {
+                        u.initial_route_done = true;
+                        u.cancel_edit();
+                        u.set_open_drop(None);
+                        if wp == dw::SETTINGS {
+                            u.open_display_settings(Page::Home);
+                        } else {
+                            u.page = Page::Home;
+                        }
+                    });
+                    win32::ShowWindow(hwnd, 9);
+                    win32::SetForegroundWindow(hwnd);
+                    canvas_tray.repaint_now();
+                }
+                return Some(0);
+            }
             if msg == 0x0113 && wp == TASKBAR_TIMER {
                 taskbar_strip.tick();
+                desktop.tick();
                 // A hidden window must remain reachable when the last battery
                 // expires, Explorer restarts or the taskbar strip is unavailable.
                 tray_retry_ticks.set(tray_retry_ticks.get().saturating_add(1));

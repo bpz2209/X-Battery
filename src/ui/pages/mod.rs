@@ -298,6 +298,7 @@ fn swatch(p: &mut Painter, r: R, rgb: Option<[u8; 3]>) {
 
 
 mod battery;
+mod display;
 mod light_keys;
 mod palette;
 mod perf;
@@ -515,99 +516,17 @@ fn device_header(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
     }
 }
 
-fn device_tray_settings(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
+fn device_preferences(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
     let Some(device) = d.selected else { return };
     let pref = d.cfg.tray_for(&device.key);
-    let show_tray_device = d.cfg.shows_tray_battery_device();
-    let selected = d.cfg.is_device_shown_in_tray(&device.key);
-    let in_taskbar = d.cfg.device_in_taskbar(&device.key);
     let custom_low = d.cfg.device_low_threshold(&device.key);
     c.h2(p, crate::tr!("设备偏好"), false);
+    button(p, ui, R::new(c.x + c.w - 146., c.y - 39., 146., 30.),
+        crate::ui::feedback::text("管理显示位置", "Manage display"), false, Act::ManageDisplay);
     let hide_id = u64::from_str_radix(&device.key, 16).ok().filter(|_| device.key.len() == 16);
-    let rows = 3 + usize::from(hide_id.is_some())
-        + usize::from(show_tray_device)
-        + usize::from(d.cfg.taskbar_widget_enabled);
+    let rows = 3 + usize::from(hide_id.is_some());
     let card = c.card(p, layout::ROW_H * rows as f32);
-    let mut y = card.y;
-    if d.cfg.tray_icon_style.is_dual() {
-        let area = row_area(card, y);
-        let ctl = row_label(
-            p,
-            area,
-            crate::tr!("托盘常驻位置"),
-            Some(crate::tr!("选择此设备在托盘图标中的位置")),
-            158.0,
-        );
-        for (i, slot) in crate::settings::TraySlot::BOTH.into_iter().enumerate() {
-            let active = d.cfg.tray_slot(&device.key) == Some(slot);
-            let act = if i == 0 { Act::ToggleDeviceTray } else { Act::SetSecondaryTrayDevice };
-            button(
-                p, ui, R::new(ctl.x + 82.0 * i as f32, ctl.cy() - 15.0, 76.0, 30.0),
-                slot.label(d.cfg.tray_icon_style), active, if active { Act::None } else { act },
-            );
-        }
-        row_rule(p, card, area);
-        y += layout::ROW_H;
-    } else if d.cfg.uses_multi_tray_icons() {
-        let area = row_area(card, y);
-        let ctl = row_label(
-            p,
-            area,
-            crate::tr!("在托盘独立显示"),
-            Some(crate::tr!("关闭后此设备不再占用独立托盘图标")),
-            40.0,
-        );
-        let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
-        p.switch(sw, selected, true);
-        ui.hot(sw, Act::ToggleDeviceTray);
-        row_rule(p, card, area);
-        y += layout::ROW_H;
-    } else if show_tray_device {
-        let area = row_area(card, y);
-        let ctl = row_label(
-            p,
-            area,
-            crate::tr!("标准托盘图标设备"),
-            Some(crate::tr!("任务栏电量条会同时显示全部有电量设备")),
-            150.0,
-        );
-        button(
-            p,
-            ui,
-            R::new(ctl.x, ctl.cy() - 15.0, 150.0, 30.0),
-            if selected {
-                crate::tr!("已在标准托盘显示")
-            } else {
-                crate::tr!("设为标准托盘图标")
-            },
-            selected,
-            if selected {
-                Act::None
-            } else {
-                Act::ToggleDeviceTray
-            },
-        );
-        row_rule(p, card, area);
-        y += layout::ROW_H;
-    }
-    if d.cfg.taskbar_widget_enabled {
-        let area = row_area(card, y);
-        let ctl = row_label(
-            p,
-            area,
-            crate::ui::feedback::text("在任务栏显示", "Show in taskbar"),
-            Some(crate::ui::feedback::text(
-                "关闭后此设备将从任务栏电量条中隐藏",
-                "Hide this device from the taskbar battery strip when off",
-            )),
-            40.0,
-        );
-        let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
-        p.switch(sw, in_taskbar, true);
-        ui.hot(sw, Act::ToggleDeviceTaskbar);
-        row_rule(p, card, area);
-        y += layout::ROW_H;
-    }
+    let y = card.y;
     let area = row_area(card, y);
     let ctl = row_label(
         p,
@@ -673,8 +592,8 @@ fn device_tray_settings(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) 
         row_rule(p, card, area);
         let area = row_area(card, y + layout::ROW_H * 3.0);
         let ctl = row_label(p, area, crate::ui::feedback::text("隐藏此设备", "Hide this device"),
-            Some(crate::ui::feedback::text("从首页、托盘和任务栏隐藏，暂停提醒。可在设置中恢复",
-                "Hide from Home, tray and taskbar. Pause alerts until restored in Settings.")), 100.0);
+            Some(crate::ui::feedback::text("从所有位置隐藏并暂停提醒，可在「设备显示」中恢复",
+                "Hide everywhere and pause alerts until restored in Settings.")), 100.0);
         button(p, ui, R::new(ctl.x, ctl.cy() - 15.0, ctl.w, 30.0),
             crate::ui::feedback::text("隐藏", "Hide"), false, Act::HideDevice(id));
     }

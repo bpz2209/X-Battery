@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X-Battery · 设备显示演示</title>
+<link rel="icon" href="data:image/png;base64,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">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f3;color:#203029;font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;--green:#477746;--muted:#69766e;--line:#e3e8e2}
+button,select,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--green)}button,select{background:white;border:1px solid var(--line);border-radius:8px;padding:7px 12px}button:hover,select:hover{background:#f1f6ef}button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid #81ae8a;outline-offset:2px}button:disabled,input:disabled{cursor:default;opacity:.55}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:.3px}h2{font-size:16px}small,.muted{font-size:13px;color:var(--muted)}svg.ico{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.flex,.between,.logo,.chip,.dev,.sw,.line,.seg{display:flex;align-items:center;gap:9px}.between{justify-content:space-between}.logo{font-size:17px;font-weight:650}.logo img{width:29px;height:29px}.chip{font-size:12px;color:#537352;background:#ebf3e7;border-radius:6px;padding:3px 8px;font-weight:500}.wrap{max-width:1250px;margin:auto;padding:0 30px}header{background:#ffffffdb;border-bottom:1px solid var(--line)}header .wrap{height:64px}.intro{margin:26px 0 20px}.intro p{margin-top:4px}.ghost{background:transparent;border:0;color:var(--muted);padding:7px}.ghost .ico{width:16px}
+main{display:grid;grid-template-columns: minmax(460px,.95fr) minmax(480px,1.15fr);gap:22px;align-items:start;padding-bottom:32px}.settings{display:grid;gap:14px}.card{padding:18px 21px;border:1px solid var(--line);border-radius:16px;background:white;box-shadow:0 2px 4px #22412203}.title{margin-bottom:12px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}th,td{padding:0;text-align:center}th:first-child,td:first-child{text-align:left;width:37%}th{font-size:13px;font-weight:400;color:var(--muted);height:35px}th button{border:0;background:none;font-size:13px;padding:5px 3px;white-space:nowrap}th button.active{background:#edf5ea;color:#386838;font-weight:600}td{border-top:1px solid #edf0eb;height:57px}td label{display:grid;place-items:center;cursor:pointer;height:53px;border-radius:8px}td label:hover{background:#f5f8f3}td input{width:18px;height:18px;margin:0}td .dev{font-size:14px;font-weight:600;gap:10px}.dev .badge{width:34px;height:34px;background:#f1f5ef;color:#526e56;border-radius:10px;display:grid;place-items:center;flex:none}.dev small{display:block;font-size:12px;font-weight:400}.low{color:#be6431}.power{color:#387e39}.dev .ico{width:20px;height:20px}
+.seg{padding:3px;background:#f0f3ef;border-radius:10px;gap:2px}.seg button{flex:1;white-space:nowrap;border:1px solid transparent;padding:6px 12px;background:none;color:#627066;font-size:13px}.seg button[aria-pressed=true]{background:white;border-color:#e0e7de;color:#315d36;box-shadow:0 1px 3px #19351d10;font-weight:600}.seg button:hover{color:#345335}.seg .ico{width:16px;height:16px;margin-right:5px;vertical-align:-3px}
+.sw{font-size:13px;color:var(--muted);cursor:pointer}.sw input{appearance:none;margin:0;width:36px;height:21px;padding:3px;background:#bbc4bd;border-radius:13px;transition:.18s}.sw input:before{display:block;content:"";width:15px;height:15px;border-radius:50%;background:#fff;transition:.18s}.sw input:checked{background:var(--green)}.sw input:checked:before{transform:translateX(15px)}
+.line{margin-top:15px;gap:16px;font-size:13px}.line input{flex:1;min-width:50px;height:5px}.line output{min-width:37px;text-align:right;font-variant-numeric:tabular-nums}.tray-settings select{font-size:13px;max-width:135px;padding:6px 8px}.tray-settings p{margin-top:5px;font-size:12px}.tray-settings .between{flex-wrap:wrap}.tray-settings .flex{flex-wrap:wrap}
+.preview{position:sticky;top:14px;padding:18px;min-width:0}.preview>.between{gap:5px;margin-bottom:15px}.scene{border-radius:12px;overflow:hidden;position:relative;height:485px;isolation:isolate;background:#badddf;user-select:none;container-type:inline-size}.wallpaper{position:absolute;inset:0;height:100%;width:100%;z-index:-1}.skytime{text-align:center;margin:55px 0 0;color:#285063bd;letter-spacing:-2px;font:300 54px/1.17 "Segoe UI",sans-serif}.skytime span{display:block;font:13px/1.8 "Microsoft YaHei UI",sans-serif;letter-spacing:1px}.desk{position:absolute;inset:0 0 43px}.glass{background:rgba(253,255,251,var(--opacity,.88));backdrop-filter:blur(18px);border:1px solid #ffffff95;box-shadow:0 10px 32px #163a3030,0 1px 4px #173a2c15;border-radius:16px}
+#widget{position:absolute;z-index:2;cursor:grab;touch-action:none;max-width:calc(100% - 12px);padding:6px 15px;min-width:min(220px,95%);width:max-content;color:#1a3328}#widget:active{cursor:grabbing}#widget .lineitem{display:flex;align-items:center;gap:10px;font-size:13px;min-height:39px}#widget .lineitem+.lineitem{border-top:1px solid #37514419}#widget b{font-size:15px;margin-left:auto;font-variant-numeric:tabular-nums}#widget .ico{width:18px}#widget.mini{display:flex;gap:14px;flex-wrap:wrap;min-width:0;padding:6px 14px;border-radius:13px;justify-content:center}#widget.mini .lineitem{gap:5px;min-height:28px;border:0}#widget.mini b{font-size:14px}#widget.full{width:min(244px,95%);padding:10px 16px 14px}#widget.full .lineitem{min-height:36px}#widget .bar{height:5px;background:#3348351a;border-radius:6px;overflow:hidden;margin-bottom:4px}#widget .bar i{height:100%;display:block;border-radius:inherit;background:var(--color)}.grip{position:absolute;top:4px;left:calc(50% - 13px);width:26px;height:3px;background:#35523c30;border-radius:3px}
+#overlay{position:absolute;z-index:3;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}#overlay>*{pointer-events:auto}.window{width:92%;background:#f7f9f6;border:1px solid #fff;border-radius:13px;box-shadow:0 12px 40px #1d312945;padding:11px 16px 20px}.window h2{font-size:20px;margin:10px 0}.window .logo{font-size:13px;gap:6px}.window .logo img{width:19px;height:19px}.cards{display:grid;grid-template-columns:1fr 1fr;gap:9px}.home-device{background:white;border:1px solid var(--line);border-radius:9px;padding:13px 11px;gap:5px}.home-device strong{display:block;font-size:13px;margin:5px 0}.home-device small{font-size:11px}.home-device .ico{width:15px;height:15px}.ring{width:52px;height:52px;border-radius:50%;background:conic-gradient(var(--color) var(--pct),#edf1ec 0);display:grid;place-items:center;flex:none}.ring b{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:white;font-size:13px}.close{padding:3px;color:#56625c;background:none;border:0}.close .ico{width:16px;height:16px}.popup{position:absolute;bottom:10px;right:12px;width:min(291px,94%);padding:14px 16px 8px;--opacity:.96}.popup>.between{margin-bottom:5px}.popup .row{height:48px;border-top:1px solid #cedacf80;display:flex;gap:10px;align-items:center;font-size:13px}.row .level{margin-left:auto;font-weight:600}.popup .bottom{width:100%;border:0;color:#416d41;background:none;font-size:13px;border-top:1px solid var(--line);border-radius:0;padding:10px 0 5px}.popup .bottom:hover{text-decoration:underline}.empty{text-align:center;font-size:13px;color:#68736d;padding:26px 4px;grid-column:1/-1}
+.task{position:absolute;bottom:0;left:0;right:0;height:43px;background:#f6faf9d9;backdrop-filter:blur(18px);display:flex;align-items:center;padding:0 12px;gap:8px;color:#233531;font-size:12px}.task button{border:0;background:none;display:flex;gap:8px;align-items:center;height:35px;padding:0 5px;font-size:12px}.task button:hover{background:#ffffffa6}.task .ico{width:16px;height:16px}.windows{width:17px;height:17px;background:conic-gradient(#168bee 0 0);clip-path:polygon(0 0,47% 0,47% 47%,0 47%,0 0,53% 0,100% 0,100% 47%,53% 47%,53% 0,53% 53%,100% 53%,100% 100%,53% 100%,53% 53%,47% 53%,47% 100%,0 100%,0 53%,0 0);flex:none}.task .spacer{flex:1}.task b{font-weight:600;display:flex;align-items:center;gap:3px}.task time{text-align:right;font-size:11px;line-height:1.33}.task img{width:21px;height:21px}.task>.flex{gap:6px}.divider{background:#687c713d;height:19px;width:1px}.tip{font-size:13px;color:#5e6d62;gap:7px;margin-top:15px;min-height:28px}.tip .ico{width:16px}.tip button{white-space:nowrap;font-size:12px;color:#477746;padding:5px}.tip .flex{gap:6px}.tip p{line-height:1.65}
+.scene.night .wallpaper{filter:brightness(.47) hue-rotate(53deg) saturate(.85)}.night .skytime{color:#f4f8ffcf}.night #widget{background:rgba(20,31,40,var(--opacity));color:white;border-color:#ffffff36}.night #widget .lineitem+.lineitem{border-color:#ffffff25}.night #widget .bar,.night .grip{background:#ffffff36}.night #widget .low{color:#ffb684}.night #widget .power{color:#9be8ad}.night .task{background:#1e292fd9;color:#fff}.night .task button:hover{background:#ffffff26}
+[hidden]{display:none!important}
+@container(max-width:480px){.task{gap:4px;padding:0 7px}.task .system,.task .search{display:none}.home-device{padding:10px 8px}.ring{width:42px;height:42px}.ring b{width:37px;height:37px;font-size:11px}.home-device strong{font-size:12px}.window{padding:10px}.task button{gap:4px}}
+@container(max-width:390px){.cards{grid-template-columns:1fr;gap:5px}.home-device{padding:5px 9px}.home-device strong{margin:0}.home-device .state,.task .windows,.task .spacer,.task time,.task .divider{display:none}.task{justify-content:flex-end}.task button{font-size:11px;padding:2px}.task .ico{width:13px}.task #trayInput{margin-left:0}.window h2{margin:3px 0}.task .chev{margin-left:auto}.skytime{font-size:40px}}
+@media(max-width:1020px){.wrap{max-width:760px;padding:0 18px}main{grid-template-columns:1fr;gap:14px}.preview{position:static;grid-row:1}.scene{height:365px}.skytime{margin-top:22px}.card{padding:15px}.intro{margin:16px 0}.settings{gap:12px}.window{max-width:560px}}
+@media(max-width:560px){.wrap{padding:0 10px}.intro p{font-size:12px}header .wrap{height:54px}.intro h1{font-size:22px}.intro .ghost{padding:5px}.seg button{padding:6px 8px;font-size:12px}.preview h2{font-size:14px}.card{padding:12px}.preview .seg .ico{display:none}th button,td .dev{font-size:12px}td .dev{gap:5px}td .dev .badge{width:24px;height:28px;border-radius:6px}.dev .ico{width:16px}.title small{font-size:11px}.tip{font-size:12px}.intro .between{align-items:flex-start}th:first-child,td:first-child{width:35%}.preview>.between{margin-bottom:10px}.scene{height:394px}.tip{margin-top:9px}.task{gap:3px}}
+.logo img,.task img{border-radius:24%}
+@media(min-width:1021px) and (max-height:820px){header .wrap{height:52px}.intro{margin:14px 0}.scene{height:444px}.card{padding:14px 17px}.preview{padding-bottom:12px}.tip{margin-top:10px}.title{margin-bottom:8px}.line{margin-top:12px}}
+@media(max-width:410px){.dev .badge{display:none}.preview h2{font-size:13px}.preview .seg button{padding:6px}.preview .ghost{padding:3px}.task .chev{margin-left:auto}.tip p{font-size:11px}}
+.night .task .low{color:#ffbc86}.night .task .power{color:#a1ecc0}
+@media(max-width:1020px){.scene{height:394px}.skytime{font-size:40px}}
+</style>
+</head>
+<body>
+<header><div class="wrap between"><div class="logo"><img id="brand" alt="" src="data:image/png;base64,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">X-Battery<span class="chip">交互演示</span></div><button class="ghost flex" id="reset"><i data-icon="reset"></i>重置演示</button></div></header>
+<div class="wrap">
+<div class="intro"><h1>设备显示</h1><p class="muted">勾选设备的显示位置，实时查看效果。演示使用模拟电量，不会更改软件设置。</p></div>
+<main>
+<div class="settings">
+<section class="card">
+<div class="between title"><h2>显示位置</h2><small>每一列都能单独设置</small></div>
+<table aria-label="设备显示位置"><thead><tr><th>设备</th><th><button data-place="home">首页</button></th><th><button data-place="panel">快速面板</button></th><th><button data-place="strip">任务栏</button></th><th><button data-place="widget">小组件</button></th></tr></thead><tbody id="list"></tbody></table>
+</section>
+<section class="card">
+<div class="between title"><h2>桌面小组件</h2><label class="sw"><span id="enabledLabel">已开启</span><input type="checkbox" role="switch" id="enabled" checked aria-label="显示桌面小组件"></label></div>
+<div class="seg" id="styles" aria-label="小组件样式"><button data-style="mini"><i data-icon="mini"></i>极简</button><button data-style="compact"><i data-icon="list"></i>紧凑</button><button data-style="full"><i data-icon="bars"></i>卡片</button></div>
+<div class="line"><label for="opacity">背景不透明度</label><input id="opacity" type="range" min="20" max="100" step="5" value="85"><output for="opacity" id="amount">85%</output></div>
+</section>
+<section class="card tray-settings"><div class="between"><h2>系统托盘</h2><div class="flex"><select id="tray" aria-label="系统托盘样式"><option value="logo">软件图标</option><option value="number">电量数字</option></select><select id="pinned" hidden aria-label="托盘显示设备"></select></div></div>
+<p class="muted">托盘始终保留，单击打开快速面板，双击打开首页。</p></section>
+</div>
+<section class="preview card">
+<div class="between"><h2>实时预览</h2><div class="seg" id="modes"><button data-view="desktop">桌面</button><button data-view="panel">快速面板</button><button data-view="home">软件首页</button></div><button class="ghost" id="theme" title="切换深浅壁纸" aria-label="切换深浅壁纸"><i data-icon="night"></i></button></div>
+<div class="scene" id="scene">
+<svg class="wallpaper" viewBox="0 0 640 520" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#9ccee2"/><stop offset=".62" stop-color="#f1f2ce"/><stop offset="1" stop-color="#f8e9ba"/></linearGradient>
+<linearGradient id="hills" x2="1" y2=".18"><stop stop-color="#81bca3"/><stop offset="1" stop-color="#417f77"/></linearGradient>
+<linearGradient id="field" x2=".74" y2=".8"><stop stop-color="#cbe278"/><stop offset="1" stop-color="#64a372"/></linearGradient>
+<linearGradient id="bank" x2="0.8" y2="1"><stop stop-color="#4a9b7f"/><stop offset="1" stop-color="#1e655f"/></linearGradient>
+<radialGradient id="sun"><stop stop-color="#fffbe2" stop-opacity=".85"/><stop offset="1" stop-color="#fff2c6" stop-opacity="0"/></radialGradient>
+<g id="tree"><rect x="-1" y="-10" width="2" height="11" fill="#356458"/><path d="M0-40 Q-19-5 0-6 Q17-4 0-40" fill="#317568"/><path d="M0-40 Q-19-5 0-6Z" fill="#548e67"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h640v520H0z"/>
+<circle cx="137" cy="180" r="158" fill="url(#sun)"/><circle cx="137" cy="180" r="33" fill="#fff9dd"/>
+<g fill="#fffff5" opacity=".5"><path d="M-15 128Q23 123 32 113T68 105Q91 69 123 104Q142 97 161 118L219 128Z"/><path d="M376 165Q429 158 451 136Q465 122 490 131Q518 109 537 127Q592 119 611 151L690 165Z"/><path d="M254 200Q310 196 329 184Q371 176 388 199Z"/></g>
+<g stroke="#3a706f" stroke-width="1.6" fill="none" stroke-linecap="round"><path d="M195 166q7-2 10 4q3-9 10-9m9 13q4-1 7 3q3-6 7-6M186 187q4-1 7 3q3-6 7-6"/></g>
+<path fill="#8dbdb1" opacity=".77" d="M0 265L47 236Q88 203 128 231L172 258L230 223Q272 206 309 246L430 311H0"/>
+<path fill="#74a9a1" d="M0 290Q48 224 106 263T207 261T319 263Q362 281 407 249T501 221L640 169V520H0Z"/>
+<path fill="url(#hills)" d="M640 221Q574 203 411 285T0 297V520H640Z"/>
+<path fill="#a4cb80" d="M0 249Q84 231 235 305T640 310V520H0Z"/>
+<path fill="url(#field)" d="M0 278Q111 269 248 336T640 396V520H0Z"/>
+<g><use href="#tree" transform="translate(68 307) scale(1.4)"/><use href="#tree" transform="translate(82 310) scale(.8)"/><use href="#tree" transform="translate(93 312) scale(1.1)"/><use href="#tree" transform="translate(140 327) scale(.7)"/></g>
+<path fill="#88b96a" d="M0 348Q178 415 370 351T640 287V520H0Z"/>
+<path fill="url(#bank)" d="M640 314Q524 286 336 389T0 407V520H640Z"/>
+<path fill="#286f5c" d="M0 375Q155 386 270 438T640 419V520H0Z"/>
+<path fill="#286559" d="M0 447Q182 400 327 468T640 455V520H0Z"/>
+</svg>
+<div class="desk" id="desk">
+<div class="skytime">10:24<span>星期一　晴</span></div>
+<div id="widget" class="glass" role="group" tabindex="0" aria-label="拖动小组件，或用方向键移动"></div>
+<div id="overlay"></div>
+</div>
+<div class="task"><span class="windows"></span><i data-icon="search" class="search"></i><span class="spacer"></span><button id="strip" aria-label="任务栏电量条，单击打开快速面板" title="任务栏电量条"></button><span class="divider" id="sep"></span><i class="chev" data-icon="up"></i><button id="trayInput" aria-label="系统托盘，单击打开快速面板，双击打开首页" title="系统托盘"></button><span class="flex system"><i data-icon="wifi"></i><i data-icon="sound"></i></span><time>10:24<br>12/28</time></div>
+</div>
+<div class="between tip"><div class="flex"><i data-icon="info"></i><p id="hint" aria-live="polite"></p></div><button class="ghost" id="center">重置位置</button></div>
+</section>
+</main></div>
+<script>
+const $=id=>document.getElementById(id);
+const paths={
+mouse:'M5 10a7 7 0 0 1 14 0v5a7 7 0 0 1-14 0z M12 6v4',keyboard:'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2 M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2 M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2 M8 15.5h8',
+headset:'M3 16v-4a9 9 0 0 1 18 0v4 M3 14q0-2 2-2h2v8H5q-2 0-2-2z M21 14q0-2-2-2h-2v8h2q2 0 2-2z',
+game:'M8 6h8q4 0 5 5l1 6q-1 4-4 1l-3-3H9l-3 3q-3 3-4-1l1-6q1-5 5-5z M6 11h4m-2-2v4m7-1h.1m2-2h.1',
+reset:'M4 10a8 8 0 1 1 1 7 M4 4v6h6',night:'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z',day:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v5m0-9v.5',
+up:'M6 15l6-6 6 6',wifi:'M2 9q10-9 20 0M5 12q7-6 14 0M8 15q4-3 8 0M12 18v.5',sound:'M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q6 6 0 12',close:'M6 6l12 12M6 18 18 6',mini:'M3 8h18v8H3z M7 12h.1m4 0h.1m4 0h.1',list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',bars:'M3 4h18v16H3z M7 9h10M7 14h6'};
+const icon=(name,cls='')=>'<svg class="ico '+cls+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon,el.className));
+const logo='<img src="'+$('brand').src+'" alt="">';
+const devices=[
+ {name:'迈从 G7',type:'鼠标',icon:'mouse',pct:85},
+ {name:'K99 V2',type:'键盘',icon:'keyboard',pct:62},
+ {name:'索尼 XM5',type:'耳机',icon:'headset',pct:18},
+ {name:'DualSense',type:'手柄',icon:'game',pct:46,charging:true}
+];
+const places=['home','panel','strip','widget'],names=['首页','快速面板','任务栏','小组件'];
+const color=d=>d.pct<=20?'#da8644':d.charging?'#30ab77':'#60935b';
+const cls=d=>d.pct<=20?'low':d.charging?'power':'';
+const status=d=>d.charging?'充电中':d.pct<=20?'低电量':'已连接';
+const percent=d=>d.pct+'%';
+let layout,view,style,pos,drag;
+const selected=p=>devices.filter((d,i)=>layout[i][places.indexOf(p)]);
+const widget=$('widget'),desk=$('desk'),scene=$('scene');
+function locate(){
+ const x=Math.max(0,desk.clientWidth-widget.offsetWidth-12), y=Math.max(0,desk.clientHeight-widget.offsetHeight-12);
+ widget.style.left=(6+pos.x*x)+'px';widget.style.top=(6+pos.y*y)+'px';
+}
+function move(x,y){
+ const bound=(n,limit)=>Math.max(0,Math.min(1,(n-6)/Math.max(limit-12,1)));
+ pos={x:bound(x,desk.clientWidth-widget.offsetWidth),y:bound(y,desk.clientHeight-widget.offsetHeight)};
+ locate();
+}
+const btnClose='<button class="close" aria-label="返回桌面" data-go="desktop">'+icon('close')+'</button>';
+const empty='<div class="empty">还没有选择设备，可在「显示位置」中勾选。</div>';
+function render(){
+ const on=$('enabled').checked, items=selected('widget'), numbers=$('tray').value==='number';
+ $('enabledLabel').textContent=on?'已开启':'已关闭';
+ $('amount').textContent=$('opacity').value+'%';
+ $('pinned').hidden=!numbers;
+ $('styles').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.style===style));
+ $('modes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));
+ document.querySelectorAll('[data-place]').forEach(b=>b.classList.toggle('active',view===b.dataset.place||view==='desktop'&&['strip','widget'].includes(b.dataset.place)));
+ widget.hidden=!on||!items.length;
+ widget.className='glass '+style;
+ widget.style.setProperty('--opacity',$('opacity').value/100);
+ widget.innerHTML='<div class="grip"></div>'+items.map(d=>'<div class="lineitem">'+icon(d.icon)+(style==='mini'?'':'<span>'+d.name+'</span>')+'<b class="'+cls(d)+'">'+(d.charging?'ϟ ':'')+percent(d)+'</b></div>'+(style==='full'?'<div class="bar"><i style="width:'+percent(d)+';--color:'+color(d)+'"></i></div>':'')).join('');
+ locate();
+ $('strip').innerHTML=selected('strip').map(d=>'<b class="'+cls(d)+'" title="'+d.name+'">'+icon(d.icon)+percent(d)+'</b>').join('');
+ $('strip').hidden=$('sep').hidden=!selected('strip').length;
+ const pin=devices[Number($('pinned').value)];
+ $('trayInput').innerHTML=numbers?'<strong title="'+pin.name+'">'+percent(pin)+'</strong>':logo;
+ $('overlay').innerHTML='';
+ if(view==='home'){
+  $('overlay').innerHTML='<div class="window"><div class="between"><div class="logo">'+logo+'X-Battery</div>'+btnClose+'</div><h2>设备</h2><div class="cards">'+(selected('home').map(d=>'<div class="home-device between"><div><small>'+icon(d.icon)+' '+d.type+'</small><strong>'+d.name+'</strong><small class="state '+cls(d)+'">'+status(d)+'</small></div><div class="ring" style="--pct:'+percent(d)+';--color:'+color(d)+'"><b>'+percent(d)+'</b></div></div>').join('')||empty)+'</div></div>';
+ }else if(view==='panel'){
+  $('overlay').innerHTML='<div class="popup glass"><div class="between"><strong>快速面板</strong>'+btnClose+'</div>'+(selected('panel').map(d=>'<div class="row">'+icon(d.icon)+d.name+'<small class="'+cls(d)+'">'+status(d)+'</small><span class="level">'+percent(d)+'</span></div>').join('')||empty)+'<button class="bottom" data-go="home">打开软件首页　→</button></div>';
+ }
+ $('center').hidden=widget.hidden||view!=='desktop';
+ $('hint').textContent=view==='home'?'首页只展示勾选的设备，其他区域不受影响。':view==='panel'?'单击任务栏电量条或托盘图标，都能打开这个面板。':!on?'小组件已关闭，勾选的设备会保留。':!items.length?'没有选中设备，小组件已自动隐藏。':'试试拖动小组件，或点击底部电量条打开快速面板。';
+}
+function reset(){
+ layout=[[1,1,1,1],[1,1,1,1],[1,1,0,1],[1,0,0,0]];
+ style='compact';view='desktop';pos={x:.89,y:.68};
+ $('enabled').checked=true;$('opacity').value=85;$('tray').value='logo';
+ $('pinned').innerHTML=devices.map((d,i)=>'<option value="'+i+'">'+d.name+'</option>').join('');
+ $('list').innerHTML=devices.map((d,i)=>'<tr><td><div class="dev"><span class="badge">'+icon(d.icon)+'</span><div>'+d.name+'<small class="'+cls(d)+'">'+percent(d)+' · '+status(d)+'</small></div></div></td>'+places.map((p,j)=>'<td><label title="'+d.name+' · '+names[j]+'"><input type="checkbox" data-i="'+i+'" data-j="'+j+'" aria-label="'+d.name+' · '+names[j]+'" '+(layout[i][j]?'checked':'')+'></label></td>').join('')+'</tr>').join('');
+ scene.classList.remove('night');$('theme').innerHTML=icon('night');render();
+}
+function show(v){view=v;render()}
+function focusPlace(p){show(['home','panel'].includes(p)?p:'desktop')}
+$('list').onchange=e=>{const t=e.target;layout[t.dataset.i][t.dataset.j]=t.checked;focusPlace(places[t.dataset.j])};
+document.querySelectorAll('[data-place]').forEach(b=>b.onclick=()=>focusPlace(b.dataset.place));
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
+document.querySelectorAll('[data-style]').forEach(b=>b.onclick=()=>{style=b.dataset.style;$('enabled').checked=true;show('desktop')});
+$('overlay').onclick=e=>{e.stopPropagation();const b=e.target.closest('[data-go]');if(b)show(b.dataset.go)};
+for(const id of ['tray','pinned','enabled'])$(id).onchange=()=>show('desktop');
+$('opacity').oninput=()=>{$('enabled').checked=true;show('desktop')};
+$('theme').onclick=()=>{$('theme').innerHTML=icon(scene.classList.toggle('night')?'day':'night')};
+$('reset').onclick=reset;
+$('center').onclick=()=>{pos={x:.89,y:.68};locate()};
+for(const el of [$('strip'),$('trayInput')]){
+ el.onclick=e=>show(e.detail>1?'home':view==='panel'?'desktop':'panel');
+}
+widget.onpointerdown=e=>{
+ if(e.button!==0)return;
+ if(view!=='desktop')show('desktop');
+ widget.setPointerCapture(e.pointerId);drag={x:e.clientX-widget.offsetLeft,y:e.clientY-widget.offsetTop,id:e.pointerId}
+};
+widget.onpointermove=e=>{if(drag&&drag.id===e.pointerId)move(e.clientX-drag.x,e.clientY-drag.y)};
+widget.onlostpointercapture=()=>{drag=null};
+widget.onkeydown=e=>{const k={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];if(k){e.preventDefault();move(widget.offsetLeft+k[0],widget.offsetTop+k[1])}};
+widget.ondblclick=()=>show('home');
+desk.addEventListener('click',e=>{if(!e.target.closest('#overlay,#widget'))show('desktop')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')show('desktop')});
+reset();new ResizeObserver(locate).observe(desk);
+</script>
+</body></html>

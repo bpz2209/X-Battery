@@ -1,6 +1,6 @@
-1.5.35
+1.6.0
 
-- Added battery support for selected 2.4 GHz receivers for the MCHOSE G7, HECATE G3M PRO, Rapoo V500PRO and M350.
-- Improved battery detection for the DELUX M900 PRO 8K, MCHOSE V9 PRO headset, VGN V98Pro V4 8K and ATK Zero 8K L1.
-- Switch DPI and polling rate on compatible ROG Harpe II Ace and ATK Zero 8K L1 receivers after device checks pass. View the active DPI and stages on the Rapoo VT9 Pro 1K.
-- Added experimental battery support for the Dareu EM905 and MX301 PRO. Compatibility depends on receiver and firmware versions.
+- Added a desktop widget with Mini, Compact and Card styles. Drag to move, resize from any edge or corner, adjust opacity, pin on top and lock its position.
+- Reworked device display settings: choose devices and their order separately for Home, Quick Panel, Taskbar and the widget, and restore hidden devices in one place.
+- The widget is off by default and hides when no devices are visible. Lock and pin controls appear on hover.
+- Fixed Back from Settings returning to a mouse detail page instead of the page that opened Settings.

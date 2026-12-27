@@ -144,6 +144,46 @@ impl TrayIconStyle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayArea { Home, Panel, Taskbar, Desktop }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WidgetStyle { Mini, Compact, Card }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopSettings {
+    pub enabled: bool,
+    pub style: WidgetStyle,
+    pub opacity: u8,
+    pub scale: u8,
+    pub position: Option<(i32, i32)>,
+    pub topmost: bool,
+    pub locked: bool,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self { enabled: false, style: WidgetStyle::Compact, opacity: 85, scale: 100, position: None, topmost: false, locked: false }
+    }
+}
+
+impl DesktopSettings {
+    pub const MIN_SCALE: u8 = 75;
+    pub const MAX_SCALE: u8 = 200;
+
+    pub fn scale_at(fraction: f32) -> u8 {
+        Self::MIN_SCALE + (fraction.clamp(0., 1.) * f32::from(Self::MAX_SCALE - Self::MIN_SCALE)).round() as u8
+    }
+
+    pub fn scale_fraction(&self) -> f32 {
+        f32::from(self.scale.saturating_sub(Self::MIN_SCALE)) / f32::from(Self::MAX_SCALE - Self::MIN_SCALE)
+    }
+
+    pub fn opacity_at(fraction: f32) -> u8 {
+        20 + (fraction.clamp(0., 1.) * 16.).round() as u8 * 5
+    }
+}
+
 /// 全部可配置项。加新项时记得同时改 [`Settings::default`] 和 [`Settings::parse`]。
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -154,6 +194,10 @@ pub struct Settings {
     pub device_order: Vec<String>,
     /// 用户隐藏、不在任务栏电量条中显示的设备 key 集合。
     pub taskbar_hidden: std::collections::BTreeSet<String>,
+    pub home_hidden: std::collections::BTreeSet<String>,
+    pub panel_hidden: std::collections::BTreeSet<String>,
+    pub desktop_hidden: std::collections::BTreeSet<String>,
+    pub desktop: DesktopSettings,
     /// Stable identity and last displayed name, including disconnected devices.
     pub hidden_devices: std::collections::BTreeMap<String, String>,
     /// 单台设备的低电量提醒阈值覆盖（%），未设置则跟随全局 `low_battery_threshold`。
@@ -221,6 +265,10 @@ impl Default for Settings {
             dpi_presets: Default::default(),
             device_order: Vec::new(),
             taskbar_hidden: Default::default(),
+            home_hidden: Default::default(),
+            panel_hidden: Default::default(),
+            desktop_hidden: Default::default(),
+            desktop: DesktopSettings::default(),
             hidden_devices: Default::default(),
             device_low_threshold: Default::default(),
             tray_device: None,
@@ -303,8 +351,32 @@ impl Settings {
                         .map(str::to_ascii_lowercase)
                         .collect();
                 }
-                "taskbar_hidden" => {
-                    s.taskbar_hidden = v
+                "desktop_enabled" => s.desktop.enabled = parse_bool(v).unwrap_or(false),
+                "desktop_topmost" => s.desktop.topmost = parse_bool(v).unwrap_or(false),
+                "desktop_locked" => s.desktop.locked = parse_bool(v).unwrap_or(false),
+                "desktop_style" => s.desktop.style = match v {
+                    "mini" => WidgetStyle::Mini, "card" => WidgetStyle::Card, _ => WidgetStyle::Compact,
+                },
+                "desktop_scale" => {
+                    if let Ok(n) = v.parse::<i32>() {
+                        s.desktop.scale = n.clamp(DesktopSettings::MIN_SCALE.into(), DesktopSettings::MAX_SCALE.into()) as u8;
+                    }
+                }
+                "desktop_opacity" => {
+                    if let Ok(n @ 20..=100) = v.parse::<u8>() { s.desktop.opacity = n; }
+                }
+                "desktop_position" => s.desktop.position = v.split_once(',').and_then(|(x,y)| {
+                    let (x,y) = (x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?);
+                    (x.unsigned_abs() < 1_000_000 && y.unsigned_abs() < 1_000_000).then_some((x,y))
+                }),
+                key @ ("taskbar_hidden" | "home_hidden" | "panel_hidden" | "desktop_hidden") => {
+                    let set = match key {
+                        "home_hidden" => &mut s.home_hidden,
+                        "panel_hidden" => &mut s.panel_hidden,
+                        "desktop_hidden" => &mut s.desktop_hidden,
+                        _ => &mut s.taskbar_hidden,
+                    };
+                    *set = v
                         .split(',')
                         .map(str::trim)
                         .filter(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -661,10 +733,20 @@ impl Settings {
         for (key, name) in &self.hidden_devices {
             s.push_str(&format!("hidden_device.{key}={name}\n"));
         }
-        if !self.taskbar_hidden.is_empty() {
-            let hidden = self.taskbar_hidden.iter().cloned().collect::<Vec<_>>().join(",");
-            s.push_str(&format!("taskbar_hidden={hidden}\n"));
+        for (key, set) in [("taskbar_hidden", &self.taskbar_hidden), ("home_hidden", &self.home_hidden),
+            ("panel_hidden", &self.panel_hidden), ("desktop_hidden", &self.desktop_hidden)] {
+            if !set.is_empty() {
+                let hidden = set.iter().cloned().collect::<Vec<_>>().join(",");
+                s.push_str(&format!("{key}={hidden}\n"));
+            }
         }
+        let style = match self.desktop.style {
+            WidgetStyle::Mini => "mini", WidgetStyle::Compact => "compact", WidgetStyle::Card => "card",
+        };
+        s.push_str(&format!("desktop_enabled={}\ndesktop_style={style}\ndesktop_opacity={}\ndesktop_topmost={}\n",
+            self.desktop.enabled, self.desktop.opacity, self.desktop.topmost));
+        s.push_str(&format!("desktop_locked={}\ndesktop_scale={}\n", self.desktop.locked, self.desktop.scale));
+        if let Some((x,y)) = self.desktop.position { s.push_str(&format!("desktop_position={x},{y}\n")); }
         s
     }
 
@@ -816,6 +898,29 @@ impl Settings {
         if key.len() != 16 || !key.bytes().all(|b| b.is_ascii_hexdigit()) { return; }
         let name: String = name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
         self.hidden_devices.insert(key.to_ascii_lowercase(), name);
+    }
+
+    pub fn visible_in(&self, area: DisplayArea, key: &str) -> bool {
+        let key = key.to_ascii_lowercase();
+        let hidden = match area {
+            DisplayArea::Home => &self.home_hidden,
+            DisplayArea::Panel => &self.panel_hidden,
+            DisplayArea::Taskbar => &self.taskbar_hidden,
+            DisplayArea::Desktop => &self.desktop_hidden,
+        };
+        !hidden.contains(&key) && !self.hidden_devices.contains_key(&key)
+    }
+
+    pub fn toggle_area(&mut self, area: DisplayArea, key: &str) {
+        if key.len() != 16 || !key.bytes().all(|b| b.is_ascii_hexdigit()) { return; }
+        let key = key.to_ascii_lowercase();
+        let hidden = match area {
+            DisplayArea::Home => &mut self.home_hidden,
+            DisplayArea::Panel => &mut self.panel_hidden,
+            DisplayArea::Taskbar => &mut self.taskbar_hidden,
+            DisplayArea::Desktop => &mut self.desktop_hidden,
+        };
+        if !hidden.remove(&key) { hidden.insert(key); }
     }
 
     pub fn device_in_taskbar(&self, key: &str) -> bool {
@@ -1072,6 +1177,65 @@ pub fn format_unix_local(unix: i64) -> Option<String> {
 mod preset_tests {
     use super::*;
     use crate::device::DpiPresets;
+
+    #[test]
+    fn display_areas_roundtrip_independently_and_respect_global_hide() {
+        use DisplayArea::*;
+        let mut cfg = Settings::default();
+        let key = format!("{:016x}", 48879);
+        for area in [Home, Panel, Taskbar, Desktop] {
+            assert!(cfg.visible_in(area, &key));
+            cfg.toggle_area(area, &key.to_uppercase());
+            assert!(!cfg.visible_in(area, &key));
+            let (mut loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+            assert!(warnings.is_empty());
+            for other in [Home, Panel, Taskbar, Desktop] {
+                assert_eq!(loaded.visible_in(other, &key), other != area);
+            }
+            loaded.hide_device(&key, "Mouse");
+            for other in [Home, Panel, Taskbar, Desktop] {
+                assert!(!loaded.visible_in(other, &key));
+            }
+            loaded.hidden_devices.remove(&key);
+            assert!(!loaded.visible_in(area, &key));
+            cfg.toggle_area(area, &key);
+        }
+    }
+
+    #[test]
+    fn desktop_preferences_validate_position_and_preserve_legacy_taskbar() {
+        let key = format!("{:016x}", 1024);
+        let (mut cfg, _) = Settings::parse_collect(&format!("taskbar_hidden={key}"));
+        assert!(!cfg.device_in_taskbar(&key));
+        assert!(cfg.visible_in(DisplayArea::Panel, &key));
+        assert_eq!(cfg.desktop, DesktopSettings::default());
+        assert!(!cfg.desktop.enabled);
+        for style in [WidgetStyle::Mini, WidgetStyle::Compact, WidgetStyle::Card] {
+            cfg.desktop = DesktopSettings {
+                enabled: true, style, opacity: 45, scale: 137, position: Some((-1920, 10)), topmost: true, locked: true,
+            };
+            let (saved, warnings) = Settings::parse_collect(&cfg.to_text());
+            assert!(warnings.is_empty());
+            assert_eq!(saved.desktop, cfg.desktop);
+            assert!(!saved.device_in_taskbar(&key));
+        }
+        let text = "desktop_position=-2147483648,1\ndesktop_opacity=0\ndesktop_style=bogus";
+        assert_eq!(Settings::parse_collect(text).0.desktop, DesktopSettings::default());
+        assert_eq!(DesktopSettings::opacity_at(-0.1), 20);
+        assert_eq!(DesktopSettings::opacity_at(0.81), 85);
+        assert_eq!(DesktopSettings::opacity_at(1.1), 100);
+    }
+
+    #[test]
+    fn desktop_scale_clamps_and_round_trips_each_percent() {
+        for (raw, expected) in [("-1", 75), ("137", 137), ("300", 200), ("invalid", 100)] {
+            assert_eq!(Settings::parse_collect(&format!("desktop_scale={raw}")).0.desktop.scale, expected);
+        }
+        for scale in 75..=200 {
+            let prefs = DesktopSettings { scale, ..Default::default() };
+            assert_eq!(DesktopSettings::scale_at(prefs.scale_fraction()), scale);
+        }
+    }
 
     #[test]
     fn preset_settings_roundtrip_per_device_with_sorted_values_and_hidden_stages() {

@@ -7,6 +7,7 @@
 use crate::win32::{Handle, Rect};
 use core::ffi::c_void;
 mod render;
+pub(crate) mod desktop;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap},
@@ -27,10 +28,8 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_LAYERED: u32 = 0x0008_0000;
 const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 const WS_CHILD: u32 = 0x4000_0000;
-#[cfg(test)]
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
-#[cfg(test)]
 const HWND_TOPMOST: Handle = !0usize as Handle;
 const SWP_NOSIZE: u32 = 0x0001;
 const SWP_NOMOVE: u32 = 0x0002;

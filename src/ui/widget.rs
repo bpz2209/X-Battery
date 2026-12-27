@@ -20,6 +20,11 @@ pub enum SettingsSection {
     Battery = 1,
     Data = 2,
     About = 3,
+    Display = 4,
+}
+
+impl SettingsSection {
+    const COUNT: usize = Self::Display as usize + 1;
 }
 
 impl Page {
@@ -151,6 +156,8 @@ pub enum Slide {
     /// 角度微调（−20..20）。
     Tune = 0,
     AudioVolume = 1,
+    Opacity = 2,
+    DesktopScale = 3,
 }
 
 impl Slide {
@@ -196,12 +203,18 @@ pub enum Act {
     SelectDevice(usize),
     ReorderDevice(usize, usize, u64),
     RenameDevice,
-    ToggleDeviceTray,
-    SetSecondaryTrayDevice,
+    ToggleMultiTray(u64),
     ToggleDeviceTaskbar,
+    ToggleArea(u64, crate::settings::DisplayArea),
+    ToggleDesktop,
+    ShowTraySettings(bool),
+    DesktopStyle(crate::settings::WidgetStyle),
+    ResetDesktopPosition,
+    ResetDesktopScale,
+    UnlockDesktop,
     HideDevice(u64),
     RestoreDevice(u64),
-    ManageHiddenDevices,
+    ManageDisplay,
     /// 切页。
     Nav(Page),
     SettingsSection(SettingsSection),
@@ -459,9 +472,12 @@ pub enum Cursor {
 /// 界面的瞬时状态（不进 `settings.ini`，程序关了就没）。
 pub struct Ui {
     pub page: Page,
+    settings_origin: Page,
     pub settings_section: SettingsSection,
-    settings_scroll: [f32; 4],
-    settings_content_h: [f32; 4],
+    settings_scroll: [f32; SettingsSection::COUNT],
+    settings_content_h: [f32; SettingsSection::COUNT],
+    pub home_excluded: bool,
+    pub display_tray: bool,
     pub selected_device: Option<String>,
     pub tray_device_keys: Vec<String>,
     pub taskbar_monitor_options: Vec<crate::settings::TaskbarMonitor>,
@@ -538,7 +554,7 @@ pub struct Ui {
     /// 页面画滑块时读的是**设备状态**（`d.state`）。拖拽期间鼠标已经移开了，
     /// 写设备却要几十毫秒、读回还得再来一轮 —— 中间那几帧滑块会卡在原地不动，
     /// 松手才「跳」到新位置。`None` = 这一条没有正在拖，页面回落到设备值。
-    pub live: [Option<f32>; 2],
+    pub live: [Option<f32>; 4],
     pub audio_slot: crate::audio::Slot,
     /// 状态栏文字（右下角/底部浮层）。
     pub status: String,
@@ -597,9 +613,12 @@ impl Default for Ui {
     fn default() -> Self {
         Ui {
             page: Page::Home,
+            settings_origin: Page::Home,
             settings_section: SettingsSection::General,
-            settings_scroll: [0.0; 4],
-            settings_content_h: [0.0; 4],
+            settings_scroll: [0.0; SettingsSection::COUNT],
+            settings_content_h: [0.0; SettingsSection::COUNT],
+            home_excluded: false,
+            display_tray: false,
             selected_device: None,
             tray_device_keys: Vec::new(),
             taskbar_monitor_options: Vec::new(),
@@ -631,7 +650,7 @@ impl Default for Ui {
             pressed: None,
             pressed_slide: None,
             device_drag: None,
-            live: [None; 2],
+            live: [None; 4],
             audio_slot: crate::audio::Slot::Speaker,
             status: String::new(),
             status_time: None,
@@ -703,6 +722,28 @@ impl Ui {
         self.dpi_delete_mode = false;
         self.chart = None;
         self.live.fill(None);
+    }
+
+    pub fn open_settings(&mut self, from: Page) {
+        // Selection can survive returning Home. Only the page that opened
+        // Settings determines where Back goes, even after switching tabs.
+        if from != Page::Settings {
+            self.settings_origin = from;
+        }
+        self.page = Page::Settings;
+    }
+
+    pub fn settings_back_page(&self) -> Page {
+        if self.selected_device.is_some() { self.settings_origin } else { Page::Home }
+    }
+
+    pub fn open_display_settings(&mut self, from: Page) {
+        self.open_settings(from);
+        self.select_settings_section(SettingsSection::Display);
+        self.display_tray = false;
+        *self.scroll_mut(Page::Settings) = 0.0;
+        self.set_open_drop(None);
+        self.cancel_edit();
     }
 
     pub fn select_settings_section(&mut self, section: SettingsSection) {
@@ -1080,6 +1121,9 @@ impl Ui {
     /// 抢走，`pressed`/`pressed_slide` 会一直留着 —— 之后不按键移动鼠标，
     /// 滑块仍然跟着跑，看起来像「鼠标粘住了」。
     pub fn cancel_press(&mut self) {
+        if let Some(s @ (Slide::DesktopScale | Slide::Opacity)) = self.pointer.dragging {
+            self.clear_live_frac(s);
+        }
         self.pressed = None;
         self.pressed_slide = None;
         if self.device_drag.take().is_some() {
@@ -1243,7 +1287,11 @@ impl Ui {
             self.cancel_press();
             return Some(Act::None);
         }
-        (self.page != Page::Home).then_some(Act::Nav(Page::Home))
+        match self.page {
+            Page::Home => None,
+            Page::Settings => Some(Act::Nav(self.settings_back_page())),
+            _ => Some(Act::Nav(Page::Home)),
+        }
     }
 
     /// 焦点离开窗口：把输入框当失焦提交（草稿留着，`focus` 清掉）。
@@ -1259,6 +1307,16 @@ impl Ui {
     /// 滑块拖拽中的临时值；`None` = 没在拖，调用方该用设备值。
     pub fn live_frac(&self, s: Slide) -> Option<f32> {
         self.live[s.idx()]
+    }
+
+    pub fn preview_desktop(&self, prefs: &mut crate::settings::DesktopSettings) {
+        use crate::settings::DesktopSettings;
+        if let Some(f) = self.live_frac(Slide::Opacity) {
+            prefs.opacity = DesktopSettings::opacity_at(f);
+        }
+        if let Some(f) = self.live_frac(Slide::DesktopScale).filter(|_| !prefs.locked) {
+            prefs.scale = DesktopSettings::scale_at(f);
+        }
     }
 
     /// 记录滑块拖拽中的值。只在 `pointer.dragging` 是这个滑块时才有意义。
@@ -1411,6 +1469,23 @@ mod drag_tests {
             key: (*key).into(), name: (*key).into(), family: crate::device::DeviceFamily::Mouse,
             battery: None, connected: true, quality: crate::device::ReadingQuality::Unknown,
         }).collect()
+    }
+
+    #[test]
+    fn display_settings_return_home_for_external_entry_or_a_removed_device() {
+        let mut ui = Ui::default();
+        ui.sync_devices(&readings(&["mouse", "keyboard"]));
+        ui.select_device("mouse");
+        ui.open_display_settings(ui.page);
+        assert_eq!(ui.settings_back_page(), Page::Battery);
+        ui.open_display_settings(Page::Home);
+        assert_eq!(ui.settings_back_page(), Page::Home);
+
+        ui.select_device("mouse");
+        ui.open_display_settings(ui.page);
+        ui.sync_devices(&readings(&["keyboard"]));
+        assert_eq!(ui.page, Page::Settings);
+        assert_eq!(ui.escape_action(), Some(Act::Nav(Page::Home)));
     }
 
     fn pressed_card() -> Ui {

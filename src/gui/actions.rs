@@ -220,7 +220,7 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
                 (ui.device_list_revision == revision).then(|| ui.device_keys.clone())
             });
             if let Some(displayed) = displayed {
-                persist_device_reorder(&mut lock_shared(env.shared), &displayed, from, to);
+                persist_device_reorder(&mut lock_shared(env.shared), &displayed, from, to, settings::DisplayArea::Home);
             }
             env.canvas.with_ui_mut(|ui| {
                 ui.device_drag = None;
@@ -229,26 +229,37 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
             });
             env.canvas.repaint_now();
         }
-        Act::ToggleDeviceTray | Act::SetSecondaryTrayDevice => {
-            if let Some(key) = env.canvas.with_ui(|u| u.selected_device.clone()) {
-                if a == Act::ToggleDeviceTray && env.cfg().uses_multi_tray_icons() {
-                    env.toggle_multi_tray_device(&key);
-                } else {
-                    let slot = if a == Act::SetSecondaryTrayDevice {
-                        crate::settings::TraySlot::Secondary
-                    } else {
-                        crate::settings::TraySlot::Primary
-                    };
-                    env.pin_tray_device(&key, slot);
-                }
+        Act::ToggleMultiTray(id) => {
+            if env.cfg().uses_multi_tray_icons() {
+                env.toggle_multi_tray_device(&format!("{id:016x}"));
             }
         }
-        Act::ManageHiddenDevices => {
-            env.canvas.with_ui_mut(|u| {
-                u.page = Page::Settings;
-                u.select_settings_section(crate::ui::widget::SettingsSection::Battery);
-                *u.scroll_mut(Page::Settings) = 0.0;
+        Act::ShowTraySettings(show) => {
+            env.canvas.with_ui_mut(|ui| {
+                ui.set_open_drop(None);
+                ui.display_tray = show;
             });
+            env.canvas.repaint_now();
+        }
+        Act::ToggleArea(id, area) => {
+            let key = format!("{id:016x}");
+            if env.set_cfg(|cfg| cfg.toggle_area(area, &key)).is_ok() {
+                env.canvas.repaint_now();
+            }
+        }
+        Act::ToggleDesktop | Act::DesktopStyle(_) | Act::ResetDesktopPosition | Act::ResetDesktopScale | Act::UnlockDesktop => {
+            if a == Act::ResetDesktopScale && env.cfg().desktop.locked { return; }
+            if env.set_cfg(|cfg| match a {
+                Act::ToggleDesktop => cfg.desktop.enabled = !cfg.desktop.enabled,
+                Act::DesktopStyle(style) => cfg.desktop.style = style,
+                Act::ResetDesktopPosition => cfg.desktop.position = None,
+                Act::ResetDesktopScale => cfg.desktop.scale = 100,
+                Act::UnlockDesktop => cfg.desktop.locked = false,
+                _ => unreachable!(),
+            }).is_ok() { env.canvas.repaint_now(); }
+        }
+        Act::ManageDisplay => {
+            env.canvas.with_ui_mut(|u| u.open_display_settings(u.page));
             env.canvas.repaint_now();
         }
         Act::HideDevice(id) | Act::RestoreDevice(id) => {
@@ -274,7 +285,7 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
                 }
             });
             env.say(if hide {
-                crate::ui::feedback::text("已隐藏，可在「设置 → 电量与托盘」恢复", "Hidden. Restore in Settings → Battery & tray.")
+                crate::ui::feedback::text("已隐藏，可在「设备显示」恢复", "Hidden. Restore in Settings → Display.")
             } else {
                 crate::ui::feedback::text("已恢复显示，设备连接后可见", "Restored. The device appears when connected.")
             });
@@ -303,7 +314,11 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
 
         Act::Nav(p) => {
             env.canvas.with_ui_mut(|u| {
-                u.page = p;
+                if p == Page::Settings {
+                    u.open_settings(u.page);
+                } else {
+                    u.page = p;
+                }
                 u.initial_route_done = true;
                 u.dpi_delete_mode = false;
                 u.set_open_drop(None);
@@ -321,7 +336,10 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
         }
 
         Act::SettingsSection(section) => {
-            env.canvas.with_ui_mut(|ui| ui.select_settings_section(section));
+            env.canvas.with_ui_mut(|ui| {
+                ui.open_settings(ui.page);
+                ui.select_settings_section(section);
+            });
             env.canvas.repaint_now();
         }
 
@@ -761,8 +779,8 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
                 return;
             }
             env.say(crate::ui::feedback::text(
-                "✔ 已关闭无电量设备的任务栏显示，随时可在设备详情恢复",
-                "✔ Hidden no-battery devices from the taskbar; re-enable anytime in device details",
+                "✔ 已从任务栏隐藏，可在「设备显示」恢复",
+                "✔ Hidden from taskbar. Restore in Settings → Display.",
             ));
         }
         Act::DismissNoBatteryTaskbarPrompt => {
@@ -1383,6 +1401,20 @@ pub(super) fn commit_slide(env: &UiEnv, s: Slide) {
             let v = (raw / 5).clamp(-4, 4) * 5;
             env.canvas.with_ui_mut(|u| u.clear_live_frac(s));
             env.submit(Cmd::Tuning(v));
+        }
+        Slide::Opacity | Slide::DesktopScale => {
+            env.canvas.with_ui_mut(|u| u.clear_live_frac(s));
+            if s == Slide::DesktopScale && env.cfg().desktop.locked { return; }
+            if let Some(f) = frac {
+                let _ = env.set_cfg(|cfg| {
+                    if s == Slide::DesktopScale {
+                        cfg.desktop.scale = settings::DesktopSettings::scale_at(f);
+                    } else {
+                        cfg.desktop.opacity = settings::DesktopSettings::opacity_at(f);
+                    }
+                });
+            }
+            env.canvas.repaint_now();
         }
         Slide::AudioVolume => {
             env.canvas.with_ui_mut(|u| u.clear_live_frac(s));

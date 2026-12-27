@@ -119,6 +119,9 @@ fn GdipResetClip(g: *mut c_void) -> i32;
     ) -> i32;
     fn GdipDeleteMatrix(matrix: *mut c_void) -> i32;
     fn GdipSetWorldTransform(g: *mut c_void, matrix: *mut c_void) -> i32;
+    fn GdipSaveGraphics(g: *mut c_void, state: *mut u32) -> i32;
+    fn GdipRestoreGraphics(g: *mut c_void, state: u32) -> i32;
+    fn GdipScaleWorldTransform(g: *mut c_void, sx: f32, sy: f32, order: i32) -> i32;
     fn GdipResetWorldTransform(g: *mut c_void) -> i32;
 
     pub fn GdipCreateSolidFill(argb: u32, brush: *mut *mut c_void) -> i32;
@@ -763,6 +766,29 @@ impl<'a> Painter<'a> {
 
     fn snapped_font_size(&self, size: f32) -> f32 {
         self.snap_scalar(size).max(1.0)
+    }
+
+    /// 在现有 DPI、滚动和裁剪变换之内绘制等比缩放的预览。
+    pub(crate) fn with_scale(&mut self, factor: f32, draw: impl FnOnce(&mut Self)) {
+        if factor == 1. {
+            return draw(self);
+        }
+        if !factor.is_finite() || factor <= 0. {
+            return;
+        }
+        let mut state = 0;
+        if unsafe { GdipSaveGraphics(self.g, &mut state) } != OK {
+            return;
+        }
+        if unsafe { GdipScaleWorldTransform(self.g, factor, factor, 0) } == OK {
+            let (clip, scale) = (self.clip, self.scale);
+            self.clip = R::new(clip.x / factor, clip.y / factor, clip.w / factor, clip.h / factor);
+            self.scale *= factor;
+            draw(self);
+            self.clip = clip;
+            self.scale = scale;
+        }
+        unsafe { GdipRestoreGraphics(self.g, state); }
     }
 
     /// 在矩形内临时裁剪绘制。

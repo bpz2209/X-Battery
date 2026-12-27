@@ -735,6 +735,8 @@ impl Popup {
         estimates: &BTreeMap<String, crate::history::Estimate>,
         generation: u64,
     ) {
+        let readings: Vec<_> = readings.iter()
+            .filter(|r| cfg.visible_in(crate::settings::DisplayArea::Panel, &r.key)).cloned().collect();
         let mut state = self.state.borrow_mut();
         let had_tray_row = state.cfg.tray_icon_style.is_dual() || state.cfg.uses_multi_tray_icons();
         let has_tray_row = cfg.tray_icon_style.is_dual() || cfg.uses_multi_tray_icons();
@@ -755,7 +757,7 @@ impl Popup {
                 win32::KillTimer(self.hwnd(), DRAG_ANIM_TIMER);
             }
         }
-        state.readings = readings.to_vec();
+        state.readings = readings;
         state.cfg = cfg.clone();
         state.dpi = dpi.clone();
         state.estimates = estimates.clone();
@@ -2488,7 +2490,8 @@ fn draw(p: &mut Painter, ctx: PopupDrawCtx<'_>) {
     p.card(list, 10.0, t.card, t.border);
     if readings.is_empty() {
         p.text(
-            crate::tr!("等待设备连接"),
+            if cfg.panel_hidden.is_empty() { crate::tr!("等待设备连接") }
+            else { crate::ui::feedback::text("在「设备显示」中选择设备", "Choose devices in Device display") },
             list.inset(8.0),
             13.0,
             false,

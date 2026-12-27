@@ -1946,7 +1946,7 @@ mod animation_tests {
     fn toast_keeps_short_messages_compact_and_wraps_long_messages_at_display_scale() {
         let fixture = TestCanvas::new();
         fixture.paint_pages();
-        let message = "已隐藏，可在「设置 → 电量与托盘」恢复";
+        let message = "已隐藏，可在「设备显示」恢复";
         let render = |text: &str| {
             fixture.canvas.with_ui_mut(|ui| ui.set_status(text));
             fixture.canvas.repaint_now();
@@ -2088,19 +2088,14 @@ mod animation_tests {
             tray_style.set(style);
             fixture.canvas.with_ui_mut(|ui| ui.page = Page::Battery);
             fixture.canvas.repaint_now();
-            let has_device_btn = fixture.canvas.with_ui(|ui| {
-                ui.hots.iter().any(|h| h.act == Act::ToggleDeviceTray)
+            fixture.canvas.with_ui(|ui| {
+                assert!(ui.hots.iter().any(|h| h.act == Act::ManageDisplay));
+                assert!(ui.hots.iter().any(|h| h.act == Act::RenameDevice));
+                assert!(!ui.hots.iter().any(|h| matches!(h.act, Act::ToggleArea(..) | Act::ToggleMultiTray(_))));
             });
-            let has_rename_btn = fixture.canvas.with_ui(|ui| {
-                ui.hots.iter().any(|h| h.act == Act::RenameDevice)
-            });
-            assert_eq!(has_device_btn, enabled);
-            assert_eq!(fixture.canvas.with_ui(|ui| ui.hots.iter().any(|h| h.act == Act::SetSecondaryTrayDevice)), style.is_dual());
-            assert!(has_rename_btn);
-
             fixture.canvas.with_ui_mut(|ui| {
-                ui.page = Page::Settings;
-                ui.settings_section = SettingsSection::Battery;
+                ui.open_display_settings(ui.page);
+                ui.display_tray = true;
             });
             fixture.canvas.repaint_now();
             let has_tray_drop = fixture.canvas.with_ui(|ui| {
@@ -2121,6 +2116,17 @@ mod animation_tests {
             });
             assert!(has_switches);
         }
+        fixture.canvas.with_ui_mut(|ui| ui.open_display_settings(ui.page));
+        fixture.canvas.repaint_now();
+        fixture.canvas.with_ui_mut(|ui| {
+            assert_eq!(ui.hots.iter().filter(|h| matches!(h.act, Act::ToggleArea(..))).count(), 8);
+            assert!(ui.hots.iter().any(|h| h.act == Act::ToggleDesktop));
+            ui.select_settings_section(SettingsSection::Battery);
+        });
+        fixture.canvas.repaint_now();
+        fixture.canvas.with_ui(|ui| {
+            assert!(!ui.hots.iter().any(|h| matches!(h.act, Act::ToggleDesktop | Act::Toggle(Pref::TaskbarWidget) | Act::SetTrayIconStyle(_))));
+        });
     }
 
     #[test]
@@ -2145,7 +2151,8 @@ mod animation_tests {
         fixture.canvas.with_ui_mut(|ui| {
             ui.sync_devices(&readings);
             ui.page = Page::Settings;
-            ui.settings_section = SettingsSection::Battery;
+            ui.settings_section = SettingsSection::Display;
+            ui.display_tray = true;
         });
         let estimate = crate::history::Estimate::default();
         let audio = crate::audio::Snapshot::default();

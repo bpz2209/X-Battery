@@ -308,14 +308,14 @@ fn no_battery_taskbar_prompt_card(
         .unwrap_or("");
     let desc = if dash_devices.len() == 1 {
         if crate::i18n::english() {
-            format!("\"{first_name}\" has no battery reading (battery-less or unsupported). Hide it from the taskbar, or restore anytime in device details.")
+            format!("\"{first_name}\" has no battery reading (battery-less or unsupported). Hide it from the taskbar, or restore in Settings → Display.")
         } else {
-            format!("「{first_name}」未读到电量（可能无电池或暂不支持），可关闭其任务栏显示，随时在设备详情恢复。")
+            format!("「{first_name}」未读到电量（可能无电池或暂不支持），可关闭其任务栏显示，可在「设备显示」中恢复。")
         }
     } else if crate::i18n::english() {
-        format!("\"{first_name}\" and {} other devices have no battery reading. Hide them from the taskbar, or restore anytime in device details.", dash_devices.len() - 1)
+        format!("\"{first_name}\" and {} other devices have no battery reading. Hide them from the taskbar, or restore in Settings → Display.", dash_devices.len() - 1)
     } else {
-        format!("「{first_name}」等 {} 台设备未读到电量，可一键关闭它们的任务栏显示，随时在设备详情恢复。", dash_devices.len())
+        format!("「{first_name}」等 {} 台设备未读到电量，可一键关闭它们的任务栏显示，可在「设备显示」中恢复。", dash_devices.len())
     };
     let hide_label = crate::ui::feedback::text("关闭任务栏显示", "Hide from taskbar");
     let dismiss_label = crate::ui::feedback::text("不再提示", "Keep showing");
@@ -449,15 +449,15 @@ pub(super) fn home(p: &mut Painter, ui: &mut Ui, d: &Data, _f: &Frame, c: &mut C
         }
     }
     if d.readings.is_empty() {
-        if !d.cfg.hidden_devices.is_empty() {
+        if ui.home_excluded || !d.cfg.hidden_devices.is_empty() {
             let card = c.card(p, layout::ROW_H);
             let area = row_area(card, card.y);
-            let label = crate::ui::feedback::text("当前没有可显示的设备", "No visible devices");
-            let ctl = row_label(p, area, label, None, 170.0);
+            let ctl = row_label(p, area, crate::ui::feedback::text("首页暂无显示设备", "No devices on Home"), None, 146.0);
             button(p, ui, R::new(ctl.x, ctl.cy() - 15.0, ctl.w, 30.0),
-                crate::ui::feedback::text("管理已隐藏设备", "Manage hidden devices"), false, Act::ManageHiddenDevices);
+                crate::ui::feedback::text("管理显示位置", "Manage display"), false, Act::ManageDisplay);
             c.y = card.bottom();
         }
+        if ui.home_excluded { return; }
         if d.discovery_pending {
             p.text(
                 home_empty_message(true),
@@ -744,7 +744,7 @@ pub(super) fn battery(p: &mut Painter, ui: &mut Ui, d: &Data, _f: &Frame, c: &mu
     if selected.is_some_and(|r| d.cfg.device_kind(r) == crate::tray_prefs::TrayKind::Headset) {
         headset_audio(p, ui, d, c);
     }
-    device_tray_settings(p, ui, d, c);
+    device_preferences(p, ui, d, c);
     if !discovering && d.basic.is_none() && d.state.is_some()
         && selected.is_some_and(|reading| d.cfg.device_kind(reading) == crate::tray_prefs::TrayKind::Mouse)
     {

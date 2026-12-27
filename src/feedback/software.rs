@@ -84,6 +84,9 @@ fn operation(value: &str) -> &'static str {
         "settings_save_failed" => "settings_save_failed",
         "settings_shutdown_failed" => "settings_shutdown_failed",
         "device_order_save_failed" => "device_order_save_failed",
+        "desktop_position_save_failed" => "desktop_position_save_failed",
+        "desktop_widget_create_failed" => "desktop_widget_create_failed",
+        "desktop_widget_paint_failed" => "desktop_widget_paint_failed",
         "device_rename_requested" => "device_rename_requested",
         "device_rename_saved" => "device_rename_saved",
         "device_rename_failed" => "device_rename_failed",
@@ -222,7 +225,7 @@ fn known_source(path: &str) -> bool {
         "src/autostart" => &["startup"],
         "src/cli" => &["quick"],
         "src/i18n" => &["catalog"],
-        "src/taskbar_widget" => &["render"],
+        "src/taskbar_widget" => &["render", "desktop"],
         _ => &[],
     };
     names.contains(&stem)
@@ -697,6 +700,7 @@ mod tests {
             include_str!("../gui/rapoo_devices.rs"), include_str!("../capture.rs"),
             include_str!("capture.rs"), include_str!("export.rs"),
             include_str!("client.rs"), include_str!("../taskbar_widget.rs"),
+            include_str!("../taskbar_widget/desktop.rs"),
             include_str!("../store/api.rs"), include_str!("../store/mod.rs"),
             include_str!("../store/restart.rs"), include_str!("../main.rs")] {
             for call in source.split("diagnostics::event").skip(1) {

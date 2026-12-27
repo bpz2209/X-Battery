@@ -8,7 +8,7 @@ pub fn settings_header(p: &mut Painter, ui: &mut Ui, d: &Data, f: &Frame) {
     p.rect(header, p.t.bg);
     ui.chrome_hot(header, Act::None);
     let mut c = Cursor::new(f);
-    let previous = if d.selected.is_some() { Page::Battery } else { Page::Home };
+    let previous = ui.settings_back_page();
     let content_hits = ui.hots.len();
     page_heading(p, ui, &mut c, crate::tr!("设置"), Some(Act::Nav(previous)));
     ui.chrome.extend(ui.hots.drain(content_hits..));
@@ -18,7 +18,8 @@ pub fn settings_header(p: &mut Painter, ui: &mut Ui, d: &Data, f: &Frame) {
     p.round_stroke(container, 9.0, p.t.border, 1.0);
     let tabs = [
         (SettingsSection::General, crate::tr!("常规")),
-        (SettingsSection::Battery, crate::tr!("电量与托盘")),
+        (SettingsSection::Display, crate::ui::feedback::text("设备显示", "Display")),
+        (SettingsSection::Battery, crate::ui::feedback::text("电量与提醒", "Battery & alerts")),
         (SettingsSection::Data, crate::tr!("数据与存储")),
         (SettingsSection::About, crate::tr!("关于")),
     ];
@@ -47,6 +48,7 @@ pub fn settings_header(p: &mut Painter, ui: &mut Ui, d: &Data, f: &Frame) {
 pub(super) fn settings(p: &mut Painter, ui: &mut Ui, d: &Data, _f: &Frame, c: &mut Cursor) {
     match ui.settings_section {
         SettingsSection::General => settings_general(p, ui, d, c),
+        SettingsSection::Display => super::display::settings_display(p, ui, d, c),
         SettingsSection::Battery => settings_battery(p, ui, d, c),
         SettingsSection::Data => settings_data(p, ui, d, c),
         SettingsSection::About => settings_about(p, ui, d, c),
@@ -224,23 +226,7 @@ fn settings_general(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
     }
 }
 
-fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
-    let hidden = &d.cfg.hidden_devices;
-    if !hidden.is_empty() {
-        c.h2(p, crate::ui::feedback::text("已隐藏设备", "Hidden devices"), true);
-        let card = c.card(p, layout::ROW_H * hidden.len() as f32);
-        for (index, (key, name)) in hidden.iter().enumerate() {
-            let Ok(id) = u64::from_str_radix(key, 16) else { continue };
-            let area = row_area(card, card.y + layout::ROW_H * index as f32);
-            let title = if name.is_empty() { key } else { name };
-            let ctl = row_label(p, area, title, Some(key), 110.0);
-            button(p, ui, R::new(ctl.x, ctl.cy() - 15.0, ctl.w, 30.0),
-                crate::ui::feedback::text("恢复显示", "Restore"), false, Act::RestoreDevice(id));
-            if index + 1 < hidden.len() { row_rule(p, card, area); }
-        }
-        c.y = card.bottom();
-    }
-    c.h2(p, crate::tr!("托盘与任务栏"), hidden.is_empty());
+pub(super) fn tray_and_taskbar(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
     use crate::settings::{TrayIconStyle, TraySlot};
     let style = d.cfg.tray_icon_style;
     let show_tray_device = d.cfg.shows_tray_battery_device();
@@ -305,7 +291,7 @@ fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
         let ctl = row_label(
             p,
             area,
-            crate::ui::feedback::text("显示显示器", "Taskbar display"),
+            crate::ui::feedback::text("所在显示器", "Taskbar display"),
             Some(crate::ui::feedback::text(
                 "支持仅在主屏、指定副屏或全部显示器显示（副屏需开启系统多屏任务栏）",
                 "Show on primary, a secondary display, or all displays",
@@ -423,7 +409,7 @@ fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
                 Some(if number_preview.is_none() {
                     crate::ui::feedback::text("暂无读数，可选择其他有电量的设备", "No reading. Choose a device with battery data.")
                 } else {
-                    crate::tr!("单击查看全部设备")
+                    crate::ui::feedback::text("单击打开快速面板", "Click to open the quick panel")
                 }),
                 180.0,
             );
@@ -437,7 +423,10 @@ fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
         }
     }
     c.y = card.bottom();
-    c.h2(p, crate::tr!("通知与告警"), false);
+}
+
+fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
+    c.h2(p, crate::tr!("通知与告警"), true);
     let card = c.card(p, layout::ROW_H * 3.0);
     let mut y = card.y;
     {
