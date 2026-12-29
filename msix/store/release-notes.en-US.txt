@@ -1,5 +1,5 @@
 1.6.1
 
-• Added experimental read-only battery support for the Rapoo VT1 Pro 2.4 GHz receiver.
+• Added read-only battery and DPI stage queries for the Rapoo VT1 PRO 2.4 GHz receiver.
 • Improved battery reading compatibility for the ATK 8K NANO receiver.
 • Fixed an incorrect 0% reading when some CompX receivers echo a battery query.
