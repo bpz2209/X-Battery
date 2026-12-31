@@ -11,6 +11,7 @@ Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Exe) {
     $candidates = @(
+        (Join-Path $root 'x-battery.exe'),
         (Join-Path $root 'target\release\x-battery.exe'),
         (Join-Path $root 'target\debug\x-battery.exe'),
         (Join-Path (Split-Path $root -Parent) 'target\release\x-battery.exe')
