@@ -43,7 +43,9 @@ jobs:
           # Keep the ESC66 commits on top of upstream. A real conflict fails this job
           # instead of silently discarding either side; resolve locally and push.
           git rebase upstream/main
-          git push origin HEAD:main
+          # Rebase rewrites the ESC66 commit IDs; force-with-lease updates only if the
+          # remote still points at the commit this job checked out.
+          git push --force-with-lease origin HEAD:main
 
       - name: Summarize sync
         if: always()
