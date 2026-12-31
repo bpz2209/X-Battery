@@ -18,6 +18,8 @@ mod gui;
 mod hid;
 mod i18n;
 mod device;
+mod esc66;
+mod esc66_layout;
 mod diagnostics;
 mod history;
 mod linkstate;
@@ -126,6 +128,14 @@ fn main() -> ExitCode {
         }
     }
     let args = filtered_args;
+
+    // ESC66/HFD801KJC 键盘专用配置通道：独立于 ROG 鼠标解析器，早于 GUI 分派。
+    if args.first().is_some_and(|a| a == "esc66") {
+        return match esc66::run_cli(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => { eprintln!("ESC66: {error}"); ExitCode::FAILURE }
+        };
+    }
 
     if let Some(action) = NotificationAction::parse(&args) {
         unsafe { win32::FreeConsole(); }

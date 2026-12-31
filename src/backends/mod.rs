@@ -102,6 +102,7 @@ pub mod aula_l9;
 pub mod mchose_a5;
 pub mod razer_kraken;
 pub mod via_keyboard;
+pub mod esc66;
 pub mod readonly_table;
 pub mod steelseries_mouse;
 pub mod corsair_mouse;
@@ -216,9 +217,11 @@ pub enum BackendId {
     RogSpeedNova,
     HjsS1V2,
     NdiyN1,
+    Esc66,
 }
 
-pub const ADDITIONAL_BACKENDS: [BackendId; 100] = [
+pub const ADDITIONAL_BACKENDS: [BackendId; 101] = [
+    BackendId::Esc66,
     BackendId::AtkHfd, BackendId::RogSpeedNova, BackendId::HjsS1V2, BackendId::NdiyN1,
     BackendId::AppleTrackpad,
     BackendId::BarracudaX,
@@ -249,6 +252,7 @@ impl BackendId {
             Self::RogSpeedNova => "ROG SpeedNova 8K",
             Self::HjsS1V2 => "HJS S1-V2",
             Self::NdiyN1 => "NDIY-狂牙 N1",
+            Self::Esc66 => "ESC66 66-key HFD keyboard",
             Self::RogKeyboard => "ROG OMNI keyboard",
             Self::RapooVt3Pro => "Rapoo VT3 PRO MAX",
             Self::InphicReceiver => "Inphic B5 receiver",
@@ -347,7 +351,7 @@ impl BackendId {
     }
 
     pub fn precedes_standard(self) -> bool {
-        if matches!(self, Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd | Self::RogSpeedNova | Self::HjsS1V2 | Self::NdiyN1) { return true; }
+        if matches!(self, Self::Esc66 | Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd | Self::RogSpeedNova | Self::HjsS1V2 | Self::NdiyN1) { return true; }
         if self == Self::BarracudaX { return true; }
         if self == Self::AppleTrackpad { return true; }
         if matches!(self, Self::AulaSc580 | Self::AulaSc580Se | Self::Nuphy | Self::Rainy75V2 | Self::EndgameWe | Self::WeikavMax102) { return true; }
@@ -372,7 +376,7 @@ impl BackendId {
 
     pub fn sample_lifetime(self) -> std::time::Duration {
         std::time::Duration::from_secs(match self {
-            Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd | Self::RogSpeedNova | Self::HjsS1V2 | Self::NdiyN1 => 120,
+            Self::Esc66 | Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd | Self::RogSpeedNova | Self::HjsS1V2 | Self::NdiyN1 => 120,
             Self::BarracudaX => 600,
             Self::AppleTrackpad => 120,
             Self::AulaSc580 | Self::AulaSc580Se | Self::Nuphy | Self::Rainy75V2 | Self::EndgameWe | Self::WeikavMax102 => 120,
@@ -409,7 +413,7 @@ impl BackendId {
     /// 被动状态采样需要及时发布到界面，不能沿用主动查询的长间隔。
     pub fn publish_interval_limit_ms(self) -> Option<u64> {
         match self {
-            Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd => Some(60_000),
+            Self::Esc66 | Self::Evo80 | Self::SemicoKeyboard | Self::AtkHfd => Some(60_000),
             Self::HjsS1V2 | Self::RogSpeedNova => Some(5_000),
             Self::NdiyN1 => Some(10_000),
             Self::BarracudaX => Some(60_000),
@@ -806,6 +810,7 @@ pub fn has_configuration(backend: BackendId) -> bool {
 
 fn provider(backend: BackendId) -> &'static dyn DeviceBackend {
     match backend {
+        BackendId::Esc66 => &esc66::Esc66,
         BackendId::BarracudaX => &barracuda_x::BarracudaX,
         BackendId::AppleTrackpad => &apple_trackpad::AppleTrackpad,
         BackendId::Rog => &rog::Rog,

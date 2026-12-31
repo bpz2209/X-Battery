@@ -52,6 +52,19 @@
 
 ---
 
+## ESC66 66 键键盘扩展（本 fork）
+
+本 fork 在 X-Battery 基础上加入 ESC66（HFD801KJC / 有线 `05AC:024F`）支持：
+
+- 主程序识别 `USB DEVICE`（`hfd.cn`、MI_00、65 字节 Feature）并显示为 `ESC66 66键键盘`；有线接口不伪造电量。
+- `x-battery.exe esc66 ...`：19 种灯效、关闭背光、亮度/速度/方向/RGB/随机颜色、逐键 RGB、Top/Fn 改键（普通键/修饰键/多媒体键）、JSON 预设导入导出。
+- `tools\esc66-panel.ps1` / `tools\esc66-panel.cmd`：中文 WinForms 图形控制台（灯光、逐键 RGB、改键、档案与诊断）。
+- `.github/workflows/sync-upstream.yml` + `tools\sync-upstream.ps1`：自动把 ESC66 提交 rebase 到上游最新 `main` 并推送；冲突时停下而不覆盖任一侧。
+
+完整逆向记录、协议字节、实测边界与命令示例见 [docs/ESC66.md](docs/ESC66.md)。请使用 USB 数据线连接并先退出会占用 HID 的厂商 ESC66 Driver；蓝牙/2.4G 接收器不是该配置通道。
+
+---
+
 ## 为什么选择 X-Battery
 
 <table>

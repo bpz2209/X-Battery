@@ -1,0 +1,56 @@
+name: Sync upstream X-Battery
+
+on:
+  schedule:
+    # 每 6 小时检查一次上游 main；GitHub 的 schedule 可能有几分钟排队延迟。
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sync-upstream.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork main with full history
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Rebase ESC66 changes onto latest upstream main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/youmikk/X-Battery.git
+          git fetch upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Fork already contains upstream/main."
+            exit 0
+          fi
+          # Keep the ESC66 commits on top of upstream. A real conflict fails this job
+          # instead of silently discarding either side; resolve locally and push.
+          git rebase upstream/main
+          git push origin HEAD:main
+
+      - name: Summarize sync
+        if: always()
+        shell: bash
+        run: |
+          echo "### X-Battery upstream sync" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Upstream: https://github.com/youmikk/X-Battery" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Fork: ${{ github.repository }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Result: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "If rebase conflicted, the fork was not modified; resolve with tools/sync-upstream.ps1 locally." >> "$GITHUB_STEP_SUMMARY"
