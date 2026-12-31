@@ -1,0 +1,18 @@
+name: Weekly BatteryHub sync
+
+on:
+  schedule:
+    # Monday 09:37 Asia/Shanghai
+    - cron: '37 1 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'youmikk/X-Battery' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: youmikk/X-Battery/.github/workflows/batteryhub.yml@v2
